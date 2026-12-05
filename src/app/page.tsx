@@ -2280,6 +2280,15 @@ export default function WebtoonStudioPage() {
                         const dy = touch.clientY - start.y;
                         // Detect short horizontal swipes without treating vertical scrolling as a turn.
                         if (Math.abs(dx) < 12 || Math.abs(dx) <= Math.abs(dy) * 1.1) return;
+                        if (dx > 0 && activeReaderCut === 0) {
+                          if (previousEpisode) {
+                            const count = previousEpisode.cuts.filter(
+                              (cut) => typeof cut.img === 'string' && cut.img.trim().length > 0
+                            ).length;
+                            handleSelectWorkAndEpisode(currentWork.id, previousEpisode.num, Math.max(0, count - 1));
+                          }
+                          return;
+                        }
                         if (dx < 0 && activeReaderCut === viewerImageCuts.length - 1) {
                           if (nextEpisode) handleSelectWorkAndEpisode(currentWork.id, nextEpisode.num);
                           else showToast('마지막 회차입니다.');
