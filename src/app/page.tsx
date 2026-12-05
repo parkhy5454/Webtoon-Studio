@@ -3072,7 +3072,7 @@ export default function WebtoonStudioPage() {
                           ) : (
                             <>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
+                                <div className={uploadWork?.completed || editingEpisodeNum !== null ? 'col-span-full' : 'min-w-0'}>
                                   <label className="block text-xs text-slate-300 mb-1">
                                     연재할 내 작품 선택
                                   </label>
@@ -3088,32 +3088,32 @@ export default function WebtoonStudioPage() {
                                     ))}
                                   </select>
                                 </div>
-                                <div>
-                                  <label className="block text-xs text-slate-300 mb-1">
-                                    회차 소제목 *
+                                {!uploadWork?.completed && editingEpisodeNum === null && (
+                                  <label className="block min-w-0 text-xs text-slate-300">
+                                    새 회차 번호
+                                    <input type="number" min={1} max={2147483647} step={1}
+                                      value={visibleNewEpisodeNumber}
+                                      placeholder={String(suggestedEpisodeNumber)}
+                                      onBlur={() => { if (newEpisodeNumber === '') setNewEpisodeNumber(null); }}
+                                      onChange={(event) => setNewEpisodeNumber(event.target.value)}
+                                      className="mt-1 block w-full min-w-0 text-sm rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
+                                    <span className="mt-1 block text-xs">번호를 직접 입력할 수 있습니다. 비워 두면 다음 번호를 사용합니다.</span>
                                   </label>
-                                  <input
-                                    type="text"
-                                    value={newEpTitle}
-                                    onChange={(e) => setNewEpTitle(e.target.value)}
-                                    placeholder="예: 제 1화 - 비 오는 옥상에서"
-                                    className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                                  />
-                                </div>
+                                )}
                               </div>
 
-                              {!uploadWork?.completed && editingEpisodeNum === null && (
-                                <label className="block text-sm text-slate-300">
-                                  새 회차 번호
-                                  <input type="number" min={1} max={2147483647} step={1}
-                                    value={visibleNewEpisodeNumber}
-                                    placeholder={String(suggestedEpisodeNumber)}
-                                    onBlur={() => { if (newEpisodeNumber === '') setNewEpisodeNumber(null); }}
-                                    onChange={(event) => setNewEpisodeNumber(event.target.value)}
-                                    className="mt-1 block w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                                  <span className="mt-1 block text-xs">번호를 직접 입력할 수 있습니다. 비워 두면 다음 번호를 사용합니다.</span>
+                              <div>
+                                <label className="block text-xs text-slate-300 mb-1">
+                                  회차 소제목 *
                                 </label>
-                              )}
+                                <input
+                                  type="text"
+                                  value={newEpTitle}
+                                  onChange={(e) => setNewEpTitle(e.target.value)}
+                                  placeholder="예: 제 1화 - 비 오는 옥상에서"
+                                  className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                                />
+                              </div>
 
                               <div className="space-y-2">
                                 <label className="block text-xs text-slate-300">등록 또는 수정할 회차</label>
