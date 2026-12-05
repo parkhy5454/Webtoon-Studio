@@ -392,6 +392,7 @@ export default function WebtoonStudioPage() {
   const [isSavingEpisode, setIsSavingEpisode] = useState(false);
   const episodeSaveLock = useRef(false);
   const [newEpTitle, setNewEpTitle] = useState<string>('');
+  const [expandedCut, setExpandedCut] = useState<number | null>(null);
   const [newEpCuts, setNewEpCuts] = useState<EpisodeCut[]>([
     { img: '', scene: '', narration: '', dialogue: '', sfx: '' },
   ]);
@@ -1120,7 +1121,7 @@ export default function WebtoonStudioPage() {
     }
   };
 
-  const handleCutImageFiles = async (fileList: FileList | File[]) => {
+  const handleCutImageFiles = async (fileList: FileList | File[], replaceIndex?: number) => {
     const files = Array.from(fileList).sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
     );
@@ -1196,6 +1197,12 @@ export default function WebtoonStudioPage() {
         setCutUploadProgress(`${uploadedAssets.length}/${files.length}`);
       }
 
+      if (replaceIndex !== undefined) {
+        handleCutFieldChange(replaceIndex, 'img', uploadedAssets[0].url);
+        showToast(`${replaceIndex + 1}컷 이미지를 교체했습니다. 회차를 저장해 주세요.`);
+        return;
+      }
+      setExpandedCut(null);
       setNewEpCuts((prev) => [
           ...prev.filter((cut) =>
             (cut.img || '').trim() ||
@@ -1216,6 +1223,7 @@ export default function WebtoonStudioPage() {
       showToast(`${uploadedAssets.length}장 업로드 완료. 미리보기 확인 후 회차를 공개해 주세요.`);
     } catch (error) {
       if (uploadedAssets.length > 0) {
+        setExpandedCut(null);
         setNewEpCuts((prev) => [
           ...prev.filter((cut) =>
             (cut.img || '').trim() ||
@@ -1258,6 +1266,7 @@ export default function WebtoonStudioPage() {
       '편집 중인 모든 컷을 삭제할까요? 공개된 회차는 수정 저장 전까지 유지됩니다. 새 이미지를 올린 후 저장해 주세요.'
     );
     if (!confirmed) return;
+    setExpandedCut(null);
     setNewEpCuts([]);
     setCutPreviewErrors([]);
     setCutFileError('');
@@ -1267,7 +1276,8 @@ export default function WebtoonStudioPage() {
   };
 
   const handleRemoveCutSlot = (index: number) => {
-    if (newEpCuts.length <= 1) return;
+
+    setExpandedCut(null);
     setNewEpCuts((prev) => prev.filter((_, idx) => idx !== index));
     setCutPreviewErrors((prev) =>
       prev.filter((failedIndex) => failedIndex !== index).map((failedIndex) =>
@@ -1283,6 +1293,7 @@ export default function WebtoonStudioPage() {
     setPublishMode('now');
     setPublishDate('');
     setNewEpTitle('');
+    setExpandedCut(null);
     setNewEpCuts([{ img: '', scene: '', narration: '', dialogue: '', sfx: '' }]);
     setCutFileError('');
     setCutPreviewErrors([]);
@@ -1328,6 +1339,7 @@ export default function WebtoonStudioPage() {
     const date = new Date(episode.releaseAt || Date.now());
     setPublishDate(new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
     setNewEpTitle(episode.title.replace(/^제\s*\d+\s*화\s*[:：\-–—]?\s*/, '').trim());
+    setExpandedCut(null);
     setNewEpCuts(episode.cuts.map((cut) => ({ ...cut })));
     setCutFileError('');
     setCutPreviewErrors([]);
@@ -1337,6 +1349,7 @@ export default function WebtoonStudioPage() {
   const moveEpisodeCut = (index: number, offset: number) => {
     const destination = index + offset;
     if (destination < 0 || destination >= newEpCuts.length) return;
+    setExpandedCut(null);
     setNewEpCuts((previous) => {
       const reordered = [...previous];
       [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
@@ -1489,6 +1502,7 @@ export default function WebtoonStudioPage() {
     ))) return;
     setNewEpisodeNumber(null);
     setNewEpTitle('');
+    setExpandedCut(null);
     setNewEpCuts([{ img: '', scene: '', narration: '', dialogue: '', sfx: '' }]);
     if (publishMode === 'now') showToast(`《${targetWork.title}》 제 ${nextNum}화가 ${editingEpisodeNum !== null ? '수정되었습니다' : '공개되었습니다'}!`);
     setEditingEpisodeNum(null);
@@ -3218,116 +3232,102 @@ export default function WebtoonStudioPage() {
                                   </p>
                                 )}
 
-                                {newEpCuts.map((cut, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="text-xs font-bold text-indigo-300">
-                                        CUT #{idx + 1}
-                                      </span>
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <button type="button" disabled={idx === 0}
-                                          onClick={() => moveEpisodeCut(idx, -1)}
-                                          className="text-xs text-slate-300 disabled:opacity-30">위로</button>
-                                        <button type="button" disabled={idx === newEpCuts.length - 1}
-                                          onClick={() => moveEpisodeCut(idx, 1)}
-                                          className="text-xs text-slate-300 disabled:opacity-30">아래로</button>
-                                      </div>
-                                      {newEpCuts.length > 1 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRemoveCutSlot(idx)}
-                                          className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                          삭제
+                                <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                                  {newEpCuts.map((cut, idx) => (
+                                    <div key={idx} className={`min-w-0 rounded-xl border border-slate-700 bg-slate-900 p-2 ${expandedCut === idx ? 'col-span-full' : ''}`}>
+                                      <div className="flex items-center justify-between text-sm font-bold text-slate-200">
+                                        <span>{idx + 1}컷</span>
+                                        <button type="button" aria-label={`${idx + 1}컷 삭제`} title="삭제"
+                                          className="flex h-10 w-10 items-center justify-center text-rose-300"
+                                          onClick={() => handleRemoveCutSlot(idx)}>
+                                          <Trash2 className="h-4 w-4" />
                                         </button>
+                                      </div>
+                                      <div className="relative flex h-36 items-center justify-center rounded-lg bg-slate-950 text-center text-xs text-slate-300">
+                                        {cut.img?.trim() ? (
+                                          <img key={cut.img} src={cut.img} alt={`${idx + 1}컷`} loading="lazy"
+                                            className="h-full w-full object-contain"
+                                            onLoad={() => setCutPreviewErrors(prev => prev.includes(idx) ? prev.filter(n => n !== idx) : prev)}
+                                            onError={() => setCutPreviewErrors(prev => prev.includes(idx) ? prev : [...prev, idx])} />
+                                        ) : '이미지 없음'}
+                                        {cutPreviewErrors.includes(idx) && <span className="absolute inset-0 grid place-items-center bg-slate-950 text-rose-300">이미지 확인 필요</span>}
+                                      </div>
+                                      <div className="grid grid-cols-3 items-center text-center text-sm font-bold text-slate-200">
+                                        <button type="button" aria-label="한 칸 앞으로" disabled={idx === 0}
+                                          className="h-11 disabled:opacity-30" onClick={() => moveEpisodeCut(idx, -1)}>←</button>
+                                        <label className="relative grid h-11 place-items-center whitespace-nowrap text-xs focus-within:ring-2">
+                                          {cut.img ? '교체' : '선택'}
+                                          <input type="file" aria-label={`${idx + 1}컷 이미지 선택`}
+                                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                            onChange={(event) => {
+                                              const file = event.target.files?.[0];
+                                              event.target.value = '';
+                                              if (file) void handleCutImageFiles([file], idx);
+                                            }} />
+                                        </label>
+                                        <button type="button" aria-label="한 칸 뒤로" disabled={idx === newEpCuts.length - 1}
+                                          className="h-11 disabled:opacity-30" onClick={() => moveEpisodeCut(idx, 1)}>→</button>
+                                      </div>
+                                      <button type="button" aria-expanded={expandedCut === idx}
+                                        className="w-full border-t border-slate-700 py-2 text-sm font-bold text-indigo-300"
+                                        onClick={() => setExpandedCut(expandedCut === idx ? null : idx)}>
+                                        {expandedCut === idx ? '편집 닫기' : '상세 편집'}
+                                      </button>
+                                      {expandedCut === idx && (
+                                        <div className="space-y-2">
+                                          <input
+                                            type="text"
+                                            value={cut.img || ''}
+                                            onChange={(e) =>
+                                              handleCutFieldChange(idx, 'img', e.target.value)
+                                            }
+                                            aria-label="컷 이미지 주소" placeholder="컷 이미지 주소 (필수)"
+                                            className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                                          />
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <input
+                                              type="text"
+                                              value={cut.scene || ''}
+                                              onChange={(e) =>
+                                                handleCutFieldChange(idx, 'scene', e.target.value)
+                                              }
+                                              aria-label="장면 설명" placeholder="장면 설명 (예: 노을 지는 옥탑방 난간)"
+                                              className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                                            />
+                                            <input
+                                              type="text"
+                                              value={cut.sfx || ''}
+                                              onChange={(e) =>
+                                                handleCutFieldChange(idx, 'sfx', e.target.value)
+                                              }
+                                              aria-label="효과음 SFX" placeholder="효과음 SFX (예: 쏴아아-, 두근)"
+                                              className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                                            />
+                                          </div>
+                                          <input
+                                            type="text"
+                                            value={cut.narration || ''}
+                                            onChange={(e) =>
+                                              handleCutFieldChange(idx, 'narration', e.target.value)
+                                            }
+                                            aria-label="내레이션" placeholder="내레이션 (독백/지문)"
+                                            className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                                          />
+                                          <input
+                                            type="text"
+                                            value={cut.dialogue || ''}
+                                            onChange={(e) =>
+                                              handleCutFieldChange(idx, 'dialogue', e.target.value)
+                                            }
+                                            aria-label="캐릭터 대사" placeholder="캐릭터 대사"
+                                            className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
+                                          />
+                                        </div>
                                       )}
                                     </div>
-
-                                    <input
-                                      type="text"
-                                      value={cut.img || ''}
-                                      onChange={(e) =>
-                                        handleCutFieldChange(idx, 'img', e.target.value)
-                                      }
-                                      placeholder="컷 이미지 주소 (필수)"
-                                      className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
-                                    />
-                                    {cut.img && (
-                                      <div className="flex items-center gap-3 rounded-lg bg-slate-950 border border-slate-700 p-2">
-                                        <img
-                                          src={cut.img}
-                                          alt=""
-                                          className={`h-20 w-16 rounded object-cover bg-slate-800 ${cutPreviewErrors.includes(idx) ? 'hidden' : ''}`}
-                                          onLoad={() =>
-                                            setCutPreviewErrors((prev) => prev.filter((failedIndex) => failedIndex !== idx))
-                                          }
-                                          onError={() =>
-                                            setCutPreviewErrors((prev) =>
-                                              prev.includes(idx) ? prev : [...prev, idx]
-                                            )
-                                          }
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                          {cutPreviewErrors.includes(idx) ? (
-                                            <p className="text-xs font-semibold text-rose-300">이미지를 불러오지 못했습니다. 주소를 확인하거나 다시 업로드해 주세요.</p>
-                                          ) : (
-                                            <p className="text-xs font-semibold text-emerald-300">미리보기 확인됨</p>
-                                          )}
-                                          <p className="mt-1 text-[11px] text-slate-500">회차 공개 전에 모든 이미지가 열리는지 확인합니다.</p>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleCutFieldChange(idx, 'img', '')}
-                                          className="text-xs text-rose-300 hover:text-rose-200"
-                                        >
-                                          제거
-                                        </button>
-                                      </div>
-                                    )}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      <input
-                                        type="text"
-                                        value={cut.scene || ''}
-                                        onChange={(e) =>
-                                          handleCutFieldChange(idx, 'scene', e.target.value)
-                                        }
-                                        placeholder="장면 설명 (예: 노을 지는 옥탑방 난간)"
-                                        className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
-                                      />
-                                      <input
-                                        type="text"
-                                        value={cut.sfx || ''}
-                                        onChange={(e) =>
-                                          handleCutFieldChange(idx, 'sfx', e.target.value)
-                                        }
-                                        placeholder="효과음 SFX (예: 쏴아아-, 두근)"
-                                        className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
-                                      />
-                                    </div>
-                                    <input
-                                      type="text"
-                                      value={cut.narration || ''}
-                                      onChange={(e) =>
-                                        handleCutFieldChange(idx, 'narration', e.target.value)
-                                      }
-                                      placeholder="내레이션 (독백/지문)"
-                                      className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={cut.dialogue || ''}
-                                      onChange={(e) =>
-                                        handleCutFieldChange(idx, 'dialogue', e.target.value)
-                                      }
-                                      placeholder="캐릭터 대사"
-                                      className="w-full min-w-0 max-w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white placeholder-slate-500"
-                                    />
-                                  </div>
-                                ))}
+                                  ))}
+                                </div>
                               </div>
 
                               <div className="space-y-2">
