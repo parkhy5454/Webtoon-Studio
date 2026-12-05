@@ -3101,39 +3101,41 @@ export default function WebtoonStudioPage() {
                                 )}
                               </div>
 
-                              <div>
-                                <label className="block text-xs text-slate-300 mb-1">
-                                  회차 소제목 *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={newEpTitle}
-                                  onChange={(e) => setNewEpTitle(e.target.value)}
-                                  placeholder="예: 제 1화 - 비 오는 옥상에서"
-                                  className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                                />
-                              </div>
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="min-w-0">
+                                  <label className="block text-xs text-slate-300 mb-1">
+                                    회차 소제목 *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={newEpTitle}
+                                    onChange={(e) => setNewEpTitle(e.target.value)}
+                                    placeholder="예: 제 1화 - 비 오는 옥상에서"
+                                    className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                                  />
+                                </div>
 
-                              <div className="space-y-2">
-                                <label className="block text-xs text-slate-300">등록 또는 수정할 회차</label>
-                                <select
-                                  value={editingEpisodeNum ?? (uploadWork?.completed ? '' : 'new')}
-                                  onChange={(event) => event.target.value === 'new'
-                                    ? resetEpisodeEditor()
-                                    : loadEpisodeForEditing(Number(event.target.value))}
-                                  className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white"
-                                >
-                                  {uploadWork?.completed
-                                    ? <option value="" disabled>수정할 기존 회차 선택</option>
-                                    : <option value="new">제 {editingEpisodeNum === null && visibleNewEpisodeNumber ? visibleNewEpisodeNumber : suggestedEpisodeNumber}화 새로 등록</option>}
-                                  {orderEpisodes(uploadWork?.episodes ?? []).map((episode) => (
-                                    <option key={episode.num} value={episode.num}>
-                                      제 {episode.num}화 {episode.releaseAt === 0 ? '(임시저장)' : (episode.releaseAt ?? 0) > Date.now() ? '(공개 예약)' : ''} - {episode.title.replace(/^제\s*\d+\s*화\s*[:：\-–—]?\s*/, '').trim()} 수정
-                                    </option>
-                                  ))}
-                                </select>
+                                <div className="min-w-0">
+                                  <label className="block text-xs text-slate-300 mb-1">등록 또는 수정할 회차</label>
+                                  <select
+                                    value={editingEpisodeNum ?? (uploadWork?.completed ? '' : 'new')}
+                                    onChange={(event) => event.target.value === 'new'
+                                      ? resetEpisodeEditor()
+                                      : loadEpisodeForEditing(Number(event.target.value))}
+                                    className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white"
+                                  >
+                                    {uploadWork?.completed
+                                      ? <option value="" disabled>수정할 기존 회차 선택</option>
+                                      : <option value="new">제 {editingEpisodeNum === null && visibleNewEpisodeNumber ? visibleNewEpisodeNumber : suggestedEpisodeNumber}화 새로 등록</option>}
+                                    {orderEpisodes(uploadWork?.episodes ?? []).map((episode) => (
+                                      <option key={episode.num} value={episode.num}>
+                                        제 {episode.num}화 {episode.releaseAt === 0 ? '(임시저장)' : (episode.releaseAt ?? 0) > Date.now() ? '(공개 예약)' : ''} - {episode.title.replace(/^제\s*\d+\s*화\s*[:：\-–—]?\s*/, '').trim()} 수정
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
                                 {editingEpisodeNum !== null && (
-                                  <div className="space-y-2">
+                                  <div className="col-span-full space-y-2">
                                     <button type="button" onClick={() => void downloadSavedEpisode()}
                                       disabled={isDownloadingEpisode}
                                       className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-white disabled:opacity-50">
@@ -3143,7 +3145,7 @@ export default function WebtoonStudioPage() {
                                   </div>
                                 )}
                                 {editingEpisodeNum !== null && (
-                                  <p className="text-xs text-amber-300">
+                                  <p className="col-span-full text-xs text-amber-300">
                                     제 {editingEpisodeNum}화 수정 중 · 추가 이미지는 기존 컷 뒤에 이어집니다. 저장하면 같은 회차에 반영됩니다.
                                   </p>
                                 )}
