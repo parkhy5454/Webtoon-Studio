@@ -1367,6 +1367,10 @@ export default function WebtoonStudioPage() {
       showToast('수정할 회차를 다시 선택해 주세요.');
       return;
     }
+    if (targetWork.completed && editingEpisodeNum === null) {
+      showToast('완결 작품은 기존 회차만 수정할 수 있습니다.');
+      return;
+    }
     const suggestedNum = nextEpisodeNumber(targetWork.episodes);
     const nextNum = editingEpisodeNum ?? (newEpisodeNumber ? Number(newEpisodeNumber) : suggestedNum);
     if (!Number.isSafeInteger(nextNum) || nextNum < 1 || nextNum > 2147483647) {
@@ -3084,7 +3088,7 @@ export default function WebtoonStudioPage() {
                                 </div>
                               </div>
 
-                              {editingEpisodeNum === null && (
+                              {!uploadWork?.completed && editingEpisodeNum === null && (
                                 <label className="block text-sm text-slate-300">
                                   새 회차 번호
                                   <input type="number" min={1} max={2147483647} step={1}
@@ -3100,13 +3104,15 @@ export default function WebtoonStudioPage() {
                               <div className="space-y-2">
                                 <label className="block text-xs text-slate-300">등록 또는 수정할 회차</label>
                                 <select
-                                  value={editingEpisodeNum ?? 'new'}
+                                  value={editingEpisodeNum ?? (uploadWork?.completed ? '' : 'new')}
                                   onChange={(event) => event.target.value === 'new'
                                     ? resetEpisodeEditor()
                                     : loadEpisodeForEditing(Number(event.target.value))}
                                   className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white"
                                 >
-                                  <option value="new">제 {editingEpisodeNum === null && visibleNewEpisodeNumber ? visibleNewEpisodeNumber : suggestedEpisodeNumber}화 새로 등록</option>
+                                  {uploadWork?.completed
+                                    ? <option value="" disabled>수정할 기존 회차 선택</option>
+                                    : <option value="new">제 {editingEpisodeNum === null && visibleNewEpisodeNumber ? visibleNewEpisodeNumber : suggestedEpisodeNumber}화 새로 등록</option>}
                                   {orderEpisodes(uploadWork?.episodes ?? []).map((episode) => (
                                     <option key={episode.num} value={episode.num}>
                                       제 {episode.num}화 {episode.releaseAt === 0 ? '(임시저장)' : (episode.releaseAt ?? 0) > Date.now() ? '(공개 예약)' : ''} - {episode.title.replace(/^제\s*\d+\s*화\s*[:：\-–—]?\s*/, '').trim()} 수정
@@ -3342,7 +3348,7 @@ export default function WebtoonStudioPage() {
                               </div>
                               <button
                                 type="submit"
-                                disabled={isUploadingCutFiles || isCheckingCutImages || isSavingEpisode}
+                                disabled={(uploadWork?.completed && editingEpisodeNum === null) || isUploadingCutFiles || isCheckingCutImages || isSavingEpisode}
                                 className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-1.5"
                               >
                                 <Upload className="w-4 h-4" />
