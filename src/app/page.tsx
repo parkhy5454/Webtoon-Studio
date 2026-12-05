@@ -1329,8 +1329,8 @@ export default function WebtoonStudioPage() {
 
   const loadEpisodeForEditing = (episodeNumber: number) => {
     setEpisodeDownloadError('');
-    const ownWorks = works.filter((work) => work.authorId === currentUser?.id);
-    const work = ownWorks.find((item) => item.id === targetWorkId) || ownWorks[0];
+
+    const work = uploadWork;
     const episode = work?.episodes.find((item) => item.num === episodeNumber);
     if (!work || !episode) return;
     setTargetWorkId(work.id);
@@ -1366,13 +1366,10 @@ export default function WebtoonStudioPage() {
       return;
     }
 
-    const myWorks = works.filter((w) => w.authorId === currentUser.id);
-    const activeTargetId = targetWorkId || myWorks[0]?.id;
-    const targetWork = myWorks.find((w) => w.id === activeTargetId);
+    const targetWork = uploadWork;
 
     if (!targetWork) {
-      showToast('먼저 새 작품을 등록해주세요.');
-      setCreatorSubTab('newWork');
+      showToast('선택한 작품을 찾을 수 없습니다. 작품과 회차 번호를 다시 확인해 주세요.');
       return;
     }
     if (episodeSaveLock.current || isUploadingCutFiles || isCheckingCutImages) return;
@@ -1568,7 +1565,9 @@ export default function WebtoonStudioPage() {
     ? works.filter((w) => w.authorId === currentUser.id)
     : [];
 
-  const uploadWork = myWorksList.find((work) => work.id === targetWorkId) ?? myWorksList[0];
+  const uploadWork = targetWorkId
+    ? myWorksList.find((work) => work.id === targetWorkId)
+    : myWorksList[0];
   const suggestedEpisodeNumber = nextEpisodeNumber(uploadWork?.episodes ?? []);
   const visibleNewEpisodeNumber = newEpisodeNumber ?? String(suggestedEpisodeNumber);
 
@@ -2962,7 +2961,10 @@ export default function WebtoonStudioPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setCreatorSubTab('newEpisode')}
+                          onClick={() => {
+                            if (!targetWorkId && uploadWork) setTargetWorkId(uploadWork.id);
+                            setCreatorSubTab('newEpisode');
+                          }}
                           className={`py-2 rounded-lg text-xs font-bold transition ${
                             creatorSubTab === 'newEpisode'
                               ? 'bg-amber-400 text-slate-950'
@@ -3077,10 +3079,18 @@ export default function WebtoonStudioPage() {
                                     연재할 내 작품 선택
                                   </label>
                                   <select
-                                    value={targetWorkId || myWorksList[0]?.id}
-                                    onChange={(e) => resetEpisodeEditor(e.target.value)}
+                                    value={uploadWork?.id ?? ''}
+                                    onChange={(e) => {
+                                      if (!uploadWork && editingEpisodeNum === null) {
+                                        setTargetWorkId(e.target.value);
+                                        showToast('입력한 소제목과 컷을 유지했습니다. 회차 번호를 확인해 주세요.');
+                                      } else {
+                                        resetEpisodeEditor(e.target.value);
+                                      }
+                                    }}
                                     className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
                                   >
+                                    {!uploadWork && <option value="" disabled>저장할 작품을 다시 선택해 주세요</option>}
                                     {myWorksList.map((w) => (
                                       <option key={w.id} value={w.id}>
                                         {w.title}
