@@ -3097,7 +3097,6 @@ export default function WebtoonStudioPage() {
                                       onBlur={() => { if (newEpisodeNumber === '') setNewEpisodeNumber(null); }}
                                       onChange={(event) => setNewEpisodeNumber(event.target.value)}
                                       className="mt-1 block w-full min-w-0 text-sm rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                                    <span className="mt-1 block text-xs">번호를 직접 입력할 수 있습니다. 비워 두면 다음 번호를 사용합니다.</span>
                                   </label>
                                 )}
                               </div>
