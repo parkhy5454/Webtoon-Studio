@@ -78,7 +78,9 @@ export async function POST(request: NextRequest) {
         VALUES (${work.id}, ${user.id}, ${JSON.stringify(work)}::jsonb)
         ON CONFLICT (id) DO UPDATE
         SET payload = jsonb_set(
-          EXCLUDED.payload, '{genre}',
+          (CASE WHEN webtoon_creator_works.payload->'completed' = 'true'::jsonb
+             THEN jsonb_set(EXCLUDED.payload, '{episodes}', COALESCE(webtoon_creator_works.payload->'episodes', '[]'::jsonb))
+             ELSE EXCLUDED.payload END) || jsonb_build_object('completed', COALESCE(webtoon_creator_works.payload->'completed', 'false'::jsonb)), '{genre}',
           COALESCE(webtoon_creator_works.payload->'genre', EXCLUDED.payload->'genre', '"드라마"'::jsonb)
         ), updated_at = NOW()
         WHERE webtoon_creator_works.author_id = EXCLUDED.author_id AND ${body.importOnly !== true}
@@ -131,6 +133,7 @@ export async function PATCH(request: NextRequest) {
           '{coverImg}', to_jsonb(COALESCE(NULLIF(payload->>'coverImg', ''), ${cover}::text))
         ), updated_at = NOW()
         WHERE id = ${body.id} AND author_id = ${user.id}
+          AND (${body.editing}::boolean OR payload->'completed' IS DISTINCT FROM 'true'::jsonb)
           AND jsonb_path_exists(
             COALESCE(payload->'episodes', '[]'::jsonb),
             '$[*] ? (@.num == $number)', jsonb_build_object('number', ${episode.num}::int)
@@ -138,7 +141,7 @@ export async function PATCH(request: NextRequest) {
         RETURNING payload->'episodes' AS episodes, payload->>'coverImg' AS "coverImg"
       `;
       if (!updated) return NextResponse.json({
-        error: body.editing ? '수정할 회차를 찾을 수 없습니다.' : '이미 같은 번호의 회차가 있거나 작품을 찾을 수 없습니다.',
+        error: body.editing ? '수정할 회차를 찾을 수 없습니다.' : '완결 작품이거나 이미 등록된 번호이거나 작품을 찾을 수 없습니다.',
       }, { status: 409 });
       return NextResponse.json(updated);
     }
