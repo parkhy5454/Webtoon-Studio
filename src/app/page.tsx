@@ -2280,6 +2280,11 @@ export default function WebtoonStudioPage() {
                         const dy = touch.clientY - start.y;
                         // Detect short horizontal swipes without treating vertical scrolling as a turn.
                         if (Math.abs(dx) < 12 || Math.abs(dx) <= Math.abs(dy) * 1.1) return;
+                        if (dx < 0 && activeReaderCut === viewerImageCuts.length - 1) {
+                          if (nextEpisode) handleSelectWorkAndEpisode(currentWork.id, nextEpisode.num);
+                          else showToast('마지막 회차입니다.');
+                          return;
+                        }
                         setReaderCutIndex((previous) => Math.min(
                           Math.max(0, Math.min(previous, viewerImageCuts.length - 1) + (dx < 0 ? 1 : -1)),
                           viewerImageCuts.length - 1
