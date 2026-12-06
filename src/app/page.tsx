@@ -3137,7 +3137,7 @@ export default function WebtoonStudioPage() {
                                     {uploadWork?.completed
                                       ? <option value="" disabled>수정할 기존 회차 선택</option>
                                       : <option value="new">제 {editingEpisodeNum === null && visibleNewEpisodeNumber ? visibleNewEpisodeNumber : suggestedEpisodeNumber}화 새로 등록</option>}
-                                    {orderEpisodes(uploadWork?.episodes ?? []).map((episode) => (
+                                    {orderEpisodes(uploadWork?.episodes ?? []).reverse().map((episode) => (
                                       <option key={episode.num} value={episode.num}>
                                         제 {episode.num}화 {episode.releaseAt === 0 ? '(임시저장)' : (episode.releaseAt ?? 0) > Date.now() ? '(공개 예약)' : ''} - {episode.title.replace(/^제\s*\d+\s*화\s*[:：\-–—]?\s*/, '').trim()} 수정
                                       </option>
