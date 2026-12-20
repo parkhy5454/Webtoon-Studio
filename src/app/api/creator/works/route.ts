@@ -111,6 +111,25 @@ export async function PATCH(request: NextRequest) {
       `;
       return NextResponse.json({ saved: !!work }, { status: work ? 200 : 404 });
     }
+    if (typeof body?.id === 'string' && body.deleteEpisode !== undefined) {
+      const num = body.deleteEpisode;
+      if (!Number.isSafeInteger(num) || num < 1 || num > 2147483647) {
+        return NextResponse.json({ error: '회차 번호를 확인해 주세요.' }, { status: 400 });
+      }
+      const [deleted] = await getSql()`
+        UPDATE webtoon_creator_works AS w
+        SET payload = jsonb_set(w.payload, '{episodes}', (
+          SELECT COALESCE(jsonb_agg(ep ORDER BY pos), '[]'::jsonb)
+          FROM jsonb_array_elements(w.payload->'episodes') WITH ORDINALITY AS parts(ep, pos)
+          WHERE ep->'num' IS DISTINCT FROM to_jsonb(${num}::int)
+        )), updated_at = NOW()
+        WHERE w.id = ${body.id} AND w.author_id = ${user.id}
+          AND w.payload->'episodes' @> jsonb_build_array(jsonb_build_object('num', ${num}::int))
+        RETURNING w.id
+      `;
+      if (!deleted) return NextResponse.json({ error: '삭제할 회차를 찾을 수 없습니다.' }, { status: 404 });
+      return NextResponse.json({ deleted: num });
+    }
     if (typeof body?.id === 'string' && body.episode) {
       const episode = body.episode;
       if (!Number.isSafeInteger(episode.num) || episode.num < 1 || episode.num > 2147483647 ||
