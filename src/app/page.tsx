@@ -66,6 +66,8 @@ interface CommentItem {
 interface UserAccount {
   id: string;
   role: UserRole;
+  isAdmin?: boolean;
+  canRequestAdmin?: boolean;
   displayName: string;
   email: string;
   joinedAt: string;
@@ -649,7 +651,9 @@ export default function WebtoonStudioPage() {
     };
 
   // 배포자/관리자는 멤버십 결제 여부와 관계없이 전체 회차를 열람할 수 있습니다.
-  const isAdminLoggedIn = currentUser?.role === 'admin';
+  const isAdminLoggedIn = currentUser?.role === 'admin' || currentUser?.isAdmin === true;
+  const [adminMessage, setAdminMessage] = useState('');
+  const [checkingAdmin, setCheckingAdmin] = useState(false);
 
   // 열람 가능 여부 (1~5화 무료, 멤버십/관리자 검수 또는 본인 작품일 때 열람 가능)
   const canAccessEpisode = (work: WebtoonWork, epNum: number) => {
@@ -1044,7 +1048,7 @@ export default function WebtoonStudioPage() {
         }
         setEmailInput('');
         setPasswordInput('');
-        showToast(found.role === 'admin' ? '총괄 관리자로 로그인되었습니다.' : `${found.displayName}님(${found.role === 'creator' ? '작가' : '일반 회원'})으로 로그인되었습니다.`);
+        showToast(found.isAdmin ? '작가와 총괄 관리자로 로그인되었습니다.' : found.role === 'admin' ? '총괄 관리자로 로그인되었습니다.' : `${found.displayName}님(${found.role === 'creator' ? '작가' : '일반 회원'})으로 로그인되었습니다.`);
       } catch {
         setAuthError('서버에 연결할 수 없습니다. DATABASE_URL 설정과 배포 상태를 확인해 주세요.');
         return;
@@ -2581,6 +2585,37 @@ export default function WebtoonStudioPage() {
         {/* ==================== 6. 설정 탭 (일반 독자 · 작가 회원가입/로그인 & 작가 스튜디오) ==================== */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
+            {currentUser?.canRequestAdmin && !isAdminLoggedIn && (
+              <details className="space-y-3">
+                <summary className="cursor-pointer font-bold">총괄 관리자 인증 · 회원 관리</summary>
+                <form className="space-y-3" onSubmit={async event => {
+                  event.preventDefault();
+                  const form = event.currentTarget;
+                  const password = new FormData(form).get('adminPassword');
+                  form.reset();
+                  setCheckingAdmin(true);
+                  setAdminMessage('');
+                  try {
+                    const response = await fetch('/api/auth/login', {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ email: currentUser.email, password, adminOnly: true }),
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.user?.isAdmin) {
+                      setAdminMessage(data.error || '관리자 인증에 실패했습니다.');
+                      return;
+                    }
+                    setCurrentUser(previous => previous?.id === data.user.id ? data.user : previous);
+                  } catch { setAdminMessage('서버 연결을 확인해 주세요.'); }
+                  finally { setCheckingAdmin(false); }
+                }}>
+                  <p className="text-sm">작가 계정을 유지하면서 회원 관리를 엽니다.</p>
+                  <input className="w-full rounded-lg bg-white p-3 text-slate-950" type="password" required name="adminPassword" autoComplete="off" aria-label="총괄 관리자 비밀번호" placeholder="총괄 관리자 비밀번호" />
+                  <button disabled={checkingAdmin} className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950">{checkingAdmin ? '확인 중…' : '관리자 인증'}</button>
+                  {adminMessage && <p role="alert">{adminMessage}</p>}
+                </form>
+              </details>
+            )}
             {isAdminLoggedIn && <MemberPanel />}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">신고 관리</h2>
@@ -2838,7 +2873,7 @@ export default function WebtoonStudioPage() {
                           }`}
                         >
                           {isAdminLoggedIn
-                            ? '관리자 계정'
+                            ? (currentUser?.role === 'creator' ? '작가 · 총괄 관리자' : '관리자 계정')
                             : currentUser?.role === 'creator'
                             ? '창작 작가 계정'
                             : '일반 독자 계정'}

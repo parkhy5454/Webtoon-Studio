@@ -47,3 +47,9 @@ export function adminCookieOptions(clear = false) {
   return { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const,
     path: '/', maxAge: clear ? 0 : sessionSeconds };
 }
+
+
+// This flag controls the prompt only. Privileged APIs still verify the signed cookie.
+export function canRequestAdmin(email: string) {
+  return Boolean(email && email.toLowerCase() === process.env.ADMIN_EMAIL?.trim().toLowerCase());
+}

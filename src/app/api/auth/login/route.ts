@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { hasDatabaseUrl, getSql } from '@/lib/db';
-import { createSession, ensureAuthSchema, verifyPassword, AUTH_COOKIE, sessionCookieOptions } from '@/lib/auth';
+import { getSessionUser, createSession, ensureAuthSchema, verifyPassword, AUTH_COOKIE, sessionCookieOptions } from '@/lib/auth';
 
-import { ADMIN_COOKIE, adminCookieOptions, startAdminSession } from '@/lib/admin-auth';
+import { canRequestAdmin, ADMIN_COOKIE, adminCookieOptions, startAdminSession } from '@/lib/admin-auth';
 
 export const runtime = 'nodejs';
 
@@ -46,7 +46,31 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = startAdminSession(email, password);
+    if (body.adminOnly === true) {
+      const creator = await getSessionUser(request);
+      if (!admin || creator?.role !== 'creator' || creator.email !== admin.user.email) {
+        return NextResponse.json({ error: '관리자 인증에 실패했습니다. 관리자 비밀번호와 로그인 상태를 확인해 주세요.' }, { status: 401 });
+      }
+      const response = NextResponse.json({ user: { ...creator, isAdmin: true } }, { headers: { 'Cache-Control': 'private, no-store' } });
+      response.cookies.set(ADMIN_COOKIE, admin.token, adminCookieOptions());
+      return response;
+    }
     if (admin) {
+      await ensureAuthSchema();
+      const [creator] = await sql`
+        SELECT id, display_name, created_at FROM webtoon_users
+        WHERE email = ${admin.user.email} AND role = 'creator' AND NOT suspended LIMIT 1
+      `;
+      if (creator) {
+        const session = await createSession(creator.id);
+        const response = NextResponse.json({ user: {
+          id: creator.id, role: 'creator', displayName: creator.display_name, email: admin.user.email,
+          joinedAt: new Date(creator.created_at).toLocaleDateString('ko-KR'), isAdmin: true,
+        } }, { headers: { 'Cache-Control': 'private, no-store' } });
+        response.cookies.set(AUTH_COOKIE, session.token, sessionCookieOptions(session.expiresAt));
+        response.cookies.set(ADMIN_COOKIE, admin.token, adminCookieOptions());
+        return response;
+      }
       const response = NextResponse.json({ user: admin.user }, { headers: { 'Cache-Control': 'private, no-store' } });
       response.cookies.set(ADMIN_COOKIE, admin.token, adminCookieOptions());
       response.cookies.set(AUTH_COOKIE, '', { ...adminCookieOptions(true) });
@@ -72,6 +96,7 @@ export async function POST(request: NextRequest) {
       user: {
         id: row.id,
         role: row.role,
+        canRequestAdmin: row.role === 'creator' && canRequestAdmin(row.email),
         displayName: row.display_name,
         email: row.email,
         joinedAt: new Date(row.created_at).toLocaleDateString('ko-KR'),
