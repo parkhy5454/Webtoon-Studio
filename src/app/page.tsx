@@ -573,7 +573,7 @@ export default function WebtoonStudioPage() {
     return response.ok;
   };
 
-  const persistCustomWorks = async (updatedWorks: WebtoonWork[]) => {
+  const persistCustomWorks = async (updatedWorks: WebtoonWork[], created?: WebtoonWork) => {
     setWorks(updatedWorks);
     try {
       const customOnly = updatedWorks.filter((work) => !work.isOfficial)
@@ -585,7 +585,7 @@ export default function WebtoonStudioPage() {
     }
     if (currentUser?.role === 'creator') {
       try {
-        const saved = await syncCreatorWorks(updatedWorks, currentUser.id);
+        const saved = await syncCreatorWorks(created?[created]:updatedWorks, currentUser.id, !!created);
         if (!saved) {
           showToast('DB 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
           return false;
@@ -760,6 +760,7 @@ export default function WebtoonStudioPage() {
   const openStudioWork=(id:string)=>{setActiveTab('works');setCatalogWorkId(id);requestAnimationFrame(()=>document.getElementById('catalog-work-detail')?.scrollIntoView())};
   const readerEpisodeKey = JSON.stringify([currentWork.id, currentEpisode.num]);
   const requestedReaderSrc = viewerImageCuts[activeReaderCut]?.img;
+  const aheadReaderSrc = viewerImageCuts[activeReaderCut + 2]?.img;
   const nextReaderSrc = viewerImageCuts[activeReaderCut + 1]?.img;
   const previousReaderSrc = viewerImageCuts[activeReaderCut - 1]?.img;
   const visibleCut = visibleReaderCut?.episode === readerEpisodeKey ? visibleReaderCut : null;
@@ -768,13 +769,13 @@ export default function WebtoonStudioPage() {
 
   useEffect(() => {
     if (activeTab !== 'viewer' || readerDirection !== 'horizontal' || !isCurrentAccessible) return;
-    for (const src of [nextReaderSrc, previousReaderSrc]) {
+    for (const src of [nextReaderSrc, aheadReaderSrc, previousReaderSrc]) {
       if (!src) continue;
       const image = new Image();
       image.src = src;
       void image.decode().catch(() => undefined);
     }
-  }, [activeTab, readerDirection, isCurrentAccessible, nextReaderSrc, previousReaderSrc]);
+  }, [activeTab, readerDirection, isCurrentAccessible, nextReaderSrc, aheadReaderSrc, previousReaderSrc]);
 
   useEffect(() => {
     readerTouchStart.current = null;
@@ -1118,7 +1119,7 @@ export default function WebtoonStudioPage() {
     };
 
     const updated = [...works, createdWork];
-    const saved = await persistCustomWorks(updated);
+    const saved = await persistCustomWorks(updated,createdWork);
     if (!saved) return;
     setTargetWorkId(createdWorkId);
     setNewWorkTitle('');
@@ -2321,6 +2322,8 @@ export default function WebtoonStudioPage() {
                   ))}
                 </div>
 
+                {libraryUserId && !isAdminLoggedIn && currentWork.authorId!==libraryUserId && currentEpisode.num>terms.free &&
+                  <span aria-hidden="true" className="pointer-events-none fixed right-3 bottom-24 z-30 text-xs text-white/30 mix-blend-difference">WS · {libraryUserId.slice(-8)}</span>}
                 {readerDirection === 'vertical' ? (
                   <div className="w-full max-w-3xl mx-auto">
                     {viewerImageCuts.map((cut, idx) => (
@@ -2331,7 +2334,11 @@ export default function WebtoonStudioPage() {
                         data-reader-cut={idx}
                         className="block w-full h-auto scroll-mt-16"
                         loading="lazy"
-                        onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                        onError={(event) => {
+                          const image=event.currentTarget;
+                          if(!image.dataset.retry){image.dataset.retry='1';setTimeout(()=>{if(image.isConnected)image.src=cut.img},1200)}
+                          else image.alt='이미지를 불러오지 못했습니다. 새로고침해 주세요.';
+                        }}
                       />
                     ))}
                   </div>

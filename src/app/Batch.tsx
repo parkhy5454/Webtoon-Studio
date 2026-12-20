@@ -75,14 +75,22 @@ export function Batch({work,compress}:{work:{id:string;title:string;episodes:{nu
  for(const num of nums){
  const {folder,items}=groups.get(num)!;
  const cuts:{img:string}[]=[];
+ const checkpoints:string[]=[];
  for(const item of items){
  status(num+'화 · '+(cuts.length+1)+' / '+items.length+'컷 · 완료 '+done+'화');
- const image=await compress(await item.read());
- cuts.push({img:await upload(image)});
+ const original=await item.read();
+ const hash=await crypto.subtle.digest('SHA-256',await original.arrayBuffer());
+ const key='ws-upload-v1:'+work.id+':'+num+':'+Array.from(new Uint8Array(hash)).join('-');
+ let img='';
+ try{img=sessionStorage.getItem(key)||''}catch{}
+ if(!img){img=await upload(await compress(original));try{sessionStorage.setItem(key,img)}catch{}}
+ checkpoints.push(key);
+ cuts.push({img});
  }
  const episode={num,title:folder.replace(/^(?:제\s*)?\d+\s*화?[\s._-]*/,'')||num+'화',cuts,releaseAt:first?first+done*86400000:0};
  const res=await fetch('/api/creator/works',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:work.id,episode,editing:false})});
  if(!res.ok)throw Error(num+'화 · '+(await res.json()).error);
+ for(const key of checkpoints)try{sessionStorage.removeItem(key)}catch{}
  done++;
  }
  status(done+'개 회차 저장 완료. 새로고침으로 목록을 확인하세요.');

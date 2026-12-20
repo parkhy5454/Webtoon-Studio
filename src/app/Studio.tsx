@@ -2,7 +2,7 @@
 import {useState,useEffect} from 'react';
 type Work={freeCount?:number;id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
 type Info={promos:boolean;work:string;featured:boolean;waiting:boolean;credits:string;note:string};
-type Report={works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
+type Report={recentReviews?:{work:string;reader:string;review:string}[];works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
 daily:{work:string;ep:number;day:string;views:string;progress:string}[];
 versions:{id:string;work:string;saved:string}[];
 totals?:{members:string;authors:string;today:string;readers:string;invited:string;converted:string;rewards:string;paying:string};orders?:{id:string;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
@@ -92,6 +92,7 @@ export function Console({admin=false}:{admin?:boolean}){
  {!admin&&<details><summary>작품 전체 수정 이력 · 최근 20개</summary>{data.versions.filter(v=>v.work===w.id).map(v=><button key={v.id} className={btn} onClick={()=>confirm('모든 회차와 작품 정보를 해당 시점으로 되돌릴까요?')&&act('version',w.id,{version:v.id})}>{new Date(v.saved).toLocaleString('ko-KR')} 복원</button>)}</details>}
  {data.daily.filter(d=>d.work===w.id).slice(0,30).map(d=><p key={d.day+d.ep}>{String(d.day).slice(0,10)} · {d.ep}화 · {d.views}회 · 평균 도달 {d.progress}컷</p>)}
  </details>})}
+ {data.recentReviews&&<details><summary>최근 리뷰 관리</summary>{data.recentReviews.map(r=><div key={r.work+r.reader} className={box}>{data.works.find(w=>w.id===r.work)?.title} · {r.review} <button className={btn} onClick={()=>confirm('리뷰를 삭제할까요?')&&act('removeReview',r.work,{reader:r.reader})}>삭제</button></div>)}</details>}
  {data.orders&&<details><summary>최근 결제·환불 내역</summary>{data.orders.map(o=><p className="break-all" key={o.id}>{o.id} · {o.status} · 결제 {o.amount}원 · 환불 {o.refunded}원 · 수수료 {o.fees??'미확정'}</p>)}</details>}
  {data.log&&<details><summary>최근 운영 기록</summary>{data.log.map(l=><p key={l.id}>{new Date(l.at_time).toLocaleString('ko-KR')} · {l.action} · {l.target}</p>)}</details>}
  <button className={btn} onClick={()=>window.print()}>인쇄 / PDF 저장</button>

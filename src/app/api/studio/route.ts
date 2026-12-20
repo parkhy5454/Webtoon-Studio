@@ -58,9 +58,10 @@ export async function GET(req:NextRequest){
  (SELECT count(*) FROM webtoon_referral_rewards) rewards,
  (SELECT count(distinct reader) FROM studio_hits WHERE day=(now() at time zone 'Asia/Seoul')::date) readers,
  (SELECT count(distinct user_id) FROM webtoon_payment_orders WHERE status IN ('PAID','PARTIAL_CANCELLED') AND expires_at>now() AND product IN ('pass','gift')) paying`;
+ const recentReviews=await sql`SELECT work,reader,review FROM studio_reviews ORDER BY added DESC LIMIT 100`;
  const log=await sql`SELECT * FROM studio_log ORDER BY id DESC LIMIT 50`;
  const orders=await sql`SELECT id,work_id,status,amount,refunded,fees,paid_at FROM webtoon_payment_orders WHERE paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 100`;
- return reply({works,versions,daily,totals:{...totals,...metrics},log,orders});
+ return reply({works,versions,daily,totals:{...totals,...metrics},recentReviews,log,orders});
 }
 export async function POST(req:NextRequest){
  if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return deny();
@@ -79,6 +80,9 @@ export async function POST(req:NextRequest){
  const [created]=await sql`INSERT INTO studio_emails(member,code,sent) VALUES(${actor},${digest(code)},now()) ON CONFLICT(member) DO UPDATE SET code=excluded.code,sent=now(),attempts=0 WHERE studio_emails.verified IS NULL AND studio_emails.sent<now()-interval '1 minute' RETURNING member`;
  if(!created)return reply({error:'1분 후 다시 시도하세요.'},429);
  return await mail(user.email,'웹툰스튜디오 이메일 인증','인증번호 '+code+' (10분 동안 유효)').catch(()=>false)?reply({ok:true}):reply({error:'메일 발송에 실패했습니다.'},503);
+ }
+ if(action==='removeReview'&&admin){
+ await sql.transaction([sql`DELETE FROM studio_reviews WHERE work=${work} AND reader=${String(b.reader)}`,sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},'리뷰 삭제',${work})`]);return reply({ok:true});
  }
  const audit=sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},${action},${work})`;
  if(user&&action==='checkin'){
