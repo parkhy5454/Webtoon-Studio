@@ -55,17 +55,18 @@ export async function POST(request: NextRequest) {
 
     await ensureAuthSchema();
     const rows = await sql`
-      SELECT id, role, display_name, email, password_hash, created_at
+      SELECT id, role, display_name, email, password_hash, suspended, created_at
       FROM webtoon_users WHERE email = ${email} LIMIT 1
     `;
     const row = rows[0] as
-      | { id: string; role: 'reader' | 'creator'; display_name: string; email: string; password_hash: string; created_at: Date | string }
+      | { id: string; role: 'reader' | 'creator'; display_name: string; email: string; password_hash: string; suspended: boolean; created_at: Date | string }
       | undefined;
     const valid = row ? await verifyPassword(password, row.password_hash) : false;
     if (!row || !valid) {
       return NextResponse.json({ error: '이메일 또는 비밀번호가 올바르지 않습니다.' }, { status: 401 });
     }
 
+    if (row.suspended) return NextResponse.json({ error: '이용 정지된 계정입니다.' }, { status: 403 });
     const { token, expiresAt } = await createSession(row.id);
     const response = NextResponse.json({
       user: {

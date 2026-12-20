@@ -35,6 +35,8 @@ export async function ensureAuthSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`ALTER TABLE webtoon_users ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`;
   await sql`CREATE INDEX IF NOT EXISTS webtoon_sessions_user_id_idx ON webtoon_sessions(user_id)`;
   await sql`
     CREATE TABLE IF NOT EXISTS webtoon_assets (
@@ -84,10 +86,14 @@ export async function createSession(userId: string) {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   const sql = getSql();
-  await sql`
+  const created = await sql`
+    WITH active AS (
+      UPDATE webtoon_users SET last_login_at = NOW() WHERE id = ${userId} AND NOT suspended RETURNING id
+    )
     INSERT INTO webtoon_sessions (token_hash, user_id, expires_at)
-    VALUES (${digestToken(token)}, ${userId}, ${expiresAt.toISOString()})
+    SELECT ${digestToken(token)}, id, ${expiresAt.toISOString()} FROM active RETURNING user_id
   `;
+  if (!created.length) throw new Error('Account unavailable');
   return { token, expiresAt };
 }
 
@@ -99,7 +105,7 @@ export async function getSessionUser(request: NextRequest): Promise<PublicUser |
     SELECT u.id, u.role, u.display_name, u.email, u.created_at
     FROM webtoon_sessions s
     JOIN webtoon_users u ON u.id = s.user_id
-    WHERE s.token_hash = ${digestToken(token)} AND s.expires_at > NOW()
+    WHERE s.token_hash = ${digestToken(token)} AND s.expires_at > NOW() AND COALESCE((to_jsonb(u)->>'suspended')::boolean, false) = false
     LIMIT 1
   `;
   const row = rows[0] as

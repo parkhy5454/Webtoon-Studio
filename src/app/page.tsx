@@ -1,5 +1,6 @@
 'use client';
 
+import MemberPanel from './MemberPanel';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Home,
@@ -2580,6 +2581,7 @@ export default function WebtoonStudioPage() {
         {/* ==================== 6. 설정 탭 (일반 독자 · 작가 회원가입/로그인 & 작가 스튜디오) ==================== */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
+            {isAdminLoggedIn && <MemberPanel />}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">신고 관리</h2>
               <button type="button" className="text-amber-300" onClick={() => void loadReports()}>신고 목록 불러오기</button>
