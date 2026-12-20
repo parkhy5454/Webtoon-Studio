@@ -1,3 +1,4 @@
+import {storeAsset} from '@/lib/objects';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSql, hasDatabaseUrl } from '@/lib/db';
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
 
     for (const [index, file] of files.map((file, index) => [index, file] as const)) {
       const id = randomUUID();
-      const base64 = imageBuffers[index].toString('base64');
+      const base64 = await storeAsset(id,imageBuffers[index]);
       await sql`
         INSERT INTO webtoon_assets (id, uploader_user_id, file_name, content_type, data_base64)
         VALUES (${id}, ${user.id}, ${file.name.slice(0, 255)}, ${file.type}, ${base64})

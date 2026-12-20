@@ -1,3 +1,4 @@
+import {ownerAlert} from '@/lib/studio';
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { hasDatabaseUrl, getSql } from '@/lib/db';
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
 
     const admin = startAdminSession(email, password);
     if (admin) {
+      await ownerAlert(email);
       await ensureAuthSchema();
       const [creator] = await sql`
         SELECT id, display_name, created_at FROM webtoon_users
@@ -84,6 +86,7 @@ export async function POST(request: NextRequest) {
 
     if (row.suspended) return NextResponse.json({ error: '이용 정지된 계정입니다.' }, { status: 403 });
     const { token, expiresAt } = await createSession(row.id);
+    if(isBoundOwner(row))await ownerAlert(email);
     const response = NextResponse.json({
       user: {
         id: row.id,

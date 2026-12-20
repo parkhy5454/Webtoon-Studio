@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect} from 'react';
-type Work={id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
+type Work={freeCount?:number;id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
 type Info={work:string;featured:boolean;waiting:boolean;credits:string;note:string};
 type Report={works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
 daily:{work:string;ep:number;day:string;views:string;progress:string}[];
@@ -46,9 +46,9 @@ export function Detail({work,works,open,member}:{work:Work;works:Work[];open:(id
  <details><summary className="cursor-pointer font-bold">{work.authorName} 작가의 작품</summary>
  {works.filter(w=>w.authorId===work.authorId).map(w=><button key={w.id} className={btn} onClick={()=>open(w.id)}>{w.title}</button>)}</details>
  {info?.credits&&<p>{info.credits}</p>}{info?.note&&<p>연재 안내 · {info.note}</p>}
- {info?.waiting&&work.episodes.some(e=>e.num>5)&&<form className="flex flex-wrap gap-2" onSubmit={async e=>{e.preventDefault();const ep=Number(new FormData(e.currentTarget).get('ep'));try{await send('wait',work.id,{ep});location.assign('/?work='+encodeURIComponent(work.id)+'&episode='+ep)}catch(e){set(String(e))}}}>
+ {info?.waiting&&work.episodes.some(e=>e.num>(work.freeCount??5))&&<form className="flex flex-wrap gap-2" onSubmit={async e=>{e.preventDefault();const ep=Number(new FormData(e.currentTarget).get('ep'));try{await send('wait',work.id,{ep});location.assign('/?work='+encodeURIComponent(work.id)+'&episode='+ep)}catch(e){set(String(e))}}}>
  <strong className="w-full">기다리면 무료 · 하루 한 편, 24시간 열람</strong>
- <select name="ep" className={btn}>{work.episodes.filter(e=>e.num>5).map(e=><option key={e.num} value={e.num}>{e.num}화</option>)}</select><button className={btn} disabled={!member}>{member?'무료로 열기':'로그인 필요'}</button></form>}
+ <select name="ep" className={btn}>{work.episodes.filter(e=>e.num>(work.freeCount??5)).map(e=><option key={e.num} value={e.num}>{e.num}화</option>)}</select><button className={btn} disabled={!member}>{member?'무료로 열기':'로그인 필요'}</button></form>}
  <details><summary className="cursor-pointer">별점과 리뷰</summary>
  {member&&<form className={box} onSubmit={async e=>{e.preventDefault();const d=new FormData(e.currentTarget);try{await send('review',work.id,{stars:Number(d.get('stars')),message:d.get('message')});reload();set('저장했습니다.')}catch(e){set(String(e))}}}>
  <select className={btn} name="stars">{[5,4,3,2,1].map(n=><option key={n} value={n}>{n}점</option>)}</select>
@@ -58,7 +58,7 @@ export function Detail({work,works,open,member}:{work:Work;works:Work[];open:(id
 }
 export function Console({admin=false}:{admin?:boolean}){
  const {data,error,reload}=useData<Report>(admin?'admin':'creator');
- const {data:meta,reload:refresh}=useData<{info:Info[]}>('public');
+ const {data:meta,reload:refresh}=useData<{info:Info[];policy:{price:number;share:number;free:number}}>('public');
  const [msg,set]=useState('');
  async function act(action:string,id:string,body={}){
  try{await send(action,id,body);set('저장했습니다. 작품 목록은 새로고침하면 갱신됩니다.');reload();refresh()}catch(e){set(String(e))}
@@ -68,6 +68,11 @@ export function Console({admin=false}:{admin?:boolean}){
  return <section className={box}>
  <h2 className="font-bold text-lg">{admin?'운영 대시보드':'작품 통계 · 연재 설정 · 복구'}</h2>
  {total&&<><p>회원 {total.members}명 · 오늘 가입 {total.today}명 · 작가 {total.authors}명</p>
+ {meta?.policy&&<details><summary>운영 정책 변경</summary><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);if(confirm('무료 범위는 즉시, 가격과 정산율은 새 주문부터 적용할까요?'))void act('policy','',{price:Number(d.get('price')),share:Number(d.get('share')),free:Number(d.get('free'))})}}>
+ <label>30일 이용권 가격<input required className={field} name="price" type="number" defaultValue={meta.policy.price}/></label>
+ <label>무료 공개 회차<input required className={field} name="free" type="number" defaultValue={meta.policy.free}/></label>
+ <label>작가 정산율 (%)<input required className={field} name="share" type="number" defaultValue={meta.policy.share}/></label>
+ <button className={btn}>저장</button></form></details>}
  <form className="space-y-2" onSubmit={e=>{e.preventDefault();void act('notice','',{message:new FormData(e.currentTarget).get('message')})}}><input className={field} name="message" maxLength={500} placeholder="홈 공지 입력 · 비워서 저장하면 내립니다"/><button className={btn}>공지 저장</button></form></>}
  <p>작품 {data.works.length}편 · 등록 {data.works.reduce((s,w)=>s+Number(w.episodes||0),0)}화 · 누적 결제액(환불 제외) {data.works.reduce((s,w)=>s+Number(w.sales),0).toLocaleString()}원</p>
  <p className="text-xs">조회는 집계 시작 후 로그인 독자별 하루 한 회차당 1회로 계산합니다.</p>
@@ -86,4 +91,13 @@ export function Console({admin=false}:{admin?:boolean}){
  <button className={btn} onClick={()=>window.print()}>인쇄 / PDF 저장</button>
  <button className={btn} onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF작품,조회,독자,유료,매출\r\n'+data.works.map(w=>['"작품 · '+w.title.replace(/"/g,'""')+'"',w.views,w.readers,w.subscribers,w.sales].join(',')).join('\r\n')],{type:'text/csv'}));a.download='작품통계.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}}>통계 CSV</button>
  </section>
+}
+export function EmailCheck(){
+ const {data,reload}=useData<{enabled:boolean;verified:boolean}>('email');
+ const [msg,set]=useState('');
+ if(!data?.enabled)return null;
+ if(data.verified)return <p>이메일 인증 완료</p>;
+ async function check(code:string){try{await send('email','',{code});if(code)reload();else set('인증번호를 발송했습니다.')}catch(e){set(String(e))}}
+ return <details><summary className="cursor-pointer font-bold">이메일 인증</summary><button className={btn} onClick={()=>check('')}>인증번호 받기</button>
+ <form onSubmit={e=>{e.preventDefault();void check(String(new FormData(e.currentTarget).get('code')))}}><input name="code" className={field} required inputMode="numeric" pattern="[0-9]{6}" placeholder="인증번호 6자리"/><button className={btn}>인증하기</button></form><p role="status">{msg}</p></details>
 }

@@ -1,4 +1,4 @@
-import {freeEpisodes} from '@/lib/studio';
+import {freeEpisodes,policy} from '@/lib/studio';
 import { ensureLibrarySchema } from '@/lib/reader-library';
 import { ensureReferralAccessSchema, getReferralWorks } from '@/lib/referral-access';
 import { NextRequest, NextResponse } from 'next/server';
@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
       ORDER BY created_at ASC
     `;
     const paidWorks = new Set(user ? [...await getPaidWorks(user.id), ...await getReferralWorks(user.id)] : []);
+    const terms=await policy();
     const passes = await freeEpisodes(user?.id);
     const now = Date.now();
     const works = rows.map(({ author_id, payload, created_at, updated_at, popularity }) => {
@@ -44,10 +45,10 @@ export async function GET(request: NextRequest) {
       const visible = episodes.filter((ep) => ep && (ep.releaseAt == null || (ep.releaseAt > 0 && ep.releaseAt <= now)));
       const canRead = own || paidWorks.has(payload?.id);
       return {
-        ...payload, popularity, createdAt: created_at, updatedAt: updated_at,
+        ...payload, freeCount: terms.free, popularity, createdAt: created_at, updatedAt: updated_at,
         latestRelease: Math.max(0, ...visible.map((ep) => Number(ep.releaseAt) || 0)),
         episodes: (own ? episodes : visible).map((ep) =>
-          canRead || passes.some(pass=>pass.work===payload.id && pass.ep===ep.num) ? {...ep, temporary: !canRead} : { num: ep.num, title: ep.title, cuts: ep.num >= 1 && ep.num <= 5 ? ep.cuts : [] }),
+          canRead || passes.some(pass=>pass.work===payload.id && pass.ep===ep.num) ? {...ep, temporary: !canRead} : { num: ep.num, title: ep.title, cuts: ep.num >= 1 && ep.num <= terms.free ? ep.cuts : [] }),
       };
     });
     return NextResponse.json({ works }, { headers: { 'Cache-Control': 'private, no-store' } });

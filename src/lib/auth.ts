@@ -17,7 +17,11 @@ export interface PublicUser {
   joinedAt: string;
 }
 
-export async function ensureAuthSchema() {
+let authReady:Promise<void>|undefined;
+export function ensureAuthSchema(){
+ return authReady??=initAuth().catch(e=>{authReady=undefined;throw e});
+}
+async function initAuth() {
   const sql = getSql();
   await sql`
     CREATE TABLE IF NOT EXISTS webtoon_users (
@@ -111,6 +115,8 @@ export async function createSession(userId: string) {
     SELECT ${digestToken(token)}, id, ${expiresAt.toISOString()} FROM active RETURNING user_id
   `;
   if (!created.length) throw new Error('Account unavailable');
+  await sql`DELETE FROM webtoon_sessions WHERE user_id=${userId} AND token_hash IN
+    (SELECT token_hash FROM webtoon_sessions WHERE user_id=${userId} ORDER BY created_at DESC,token_hash OFFSET 3)`;
   return { token, expiresAt };
 }
 

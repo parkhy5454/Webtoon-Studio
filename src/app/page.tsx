@@ -1,6 +1,6 @@
 'use client';
 import {Batch,upload as uploadCover} from './Batch';
-import {Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
+import {EmailCheck,Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
 
 import MemberPanel from './MemberPanel';
 import React, { useState, useEffect, useRef } from 'react';
@@ -81,6 +81,7 @@ interface WorkStats { workId: string; firstReaders: number; secondReaders: numbe
 interface ModerationReport { id: string; kind: 'work' | 'comment'; target: string; reason: string; status: string; preview?: string; history: { action: string; at: string }[]; }
 
 interface WebtoonWork {
+  freeCount?: number;
   createdAt?: string;
   updatedAt?: string;
   latestRelease?: number;
@@ -315,7 +316,7 @@ const orderEpisodes = (episodes: Episode[]) => [...episodes].sort((a, b) => a.nu
 
 const hidePaidCuts = (work: WebtoonWork) => ({
   ...work,
-  episodes: work.episodes.map((episode) => episode.num > 5 ? { ...episode, cuts: [] } : episode),
+  episodes: work.episodes.map((episode) => episode.num > (work.freeCount??5) ? { ...episode, temporary:false,cuts: [] } : episode),
 });
 
 const isCatalogWork = (work: WebtoonWork) => work.id !== 'work-dalbit';
@@ -333,6 +334,7 @@ export default function WebtoonStudioPage() {
   // 다중 작품(공유 플랫폼) 상태
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
   const [workStats, setWorkStats] = useState<WorkStats[]>([]);
+  const [terms,setTerms]=useState({price:3900,free:5,share:70});
   const [paymentPlan, setPaymentPlan] = useState({ enabled: false, paidWorks: [] as string[] });
   const [settlementReports, setSettlementReports] = useState<SettlementReport[]>([]);
   const [referralWorkId, setReferralWorkId] = useState('');
@@ -655,9 +657,9 @@ export default function WebtoonStudioPage() {
   // 배포자/관리자는 멤버십 결제 여부와 관계없이 전체 회차를 열람할 수 있습니다.
   const isAdminLoggedIn = currentUser?.role === 'admin' || currentUser?.isAdmin === true;
 
-  // 열람 가능 여부 (1~5화 무료, 멤버십/관리자 검수 또는 본인 작품일 때 열람 가능)
+  // 열람 가능 여부 (1~{terms.free}화 무료, 멤버십/관리자 검수 또는 본인 작품일 때 열람 가능)
   const canAccessEpisode = (work: WebtoonWork, epNum: number) => {
-    if (epNum <= 5 || work.episodes.some(ep=>ep.num===epNum && ep.temporary===true)) return true;
+    if (epNum <= (work.freeCount??terms.free) || work.episodes.some(ep=>ep.num===epNum && ep.temporary===true)) return true;
     if (isAdminLoggedIn || paymentPlan.paidWorks.includes(work.id)) return true;
     if (currentUser && work.authorId === currentUser.id) return true;
     return false;
@@ -801,7 +803,7 @@ export default function WebtoonStudioPage() {
     const response = await fetch('/api/payments/portone', { cache: 'no-store' });
     if (response.ok) {
       const plan = await response.json();
-      setPaymentPlan({ enabled: plan.enabled, paidWorks: plan.paidWorks });
+      {setTerms({price:plan.price??3900,free:plan.free??5,share:plan.share??70});setPaymentPlan({ enabled: plan.enabled, paidWorks: plan.paidWorks });}
     }
   };
 
@@ -818,7 +820,7 @@ export default function WebtoonStudioPage() {
       const { works: updated } = await catalog.json();
       if (Array.isArray(updated)) setWorks(updated.filter(isCatalogWork));
     }
-    setPaymentMessage(data.status === 'PAID' ? '결제가 확인되었습니다. 구매한 작품을 읽을 수 있습니다.'
+    setPaymentMessage(data.status === 'PAID' ? '결제가 확인되었습니다. 결제 내역에 반영되었습니다.'
       : data.status === 'PENDING' ? '결제 확인 중입니다. 잠시 후 이용권 상태를 확인해 주세요.'
       : '결제 상태를 확인했습니다.');
   };
@@ -829,7 +831,7 @@ export default function WebtoonStudioPage() {
     void fetch('/api/payments/portone', { cache: 'no-store' }).then(async (response) => {
       if (!response.ok || cancelled) return;
       const plan = await response.json();
-      if (!cancelled) setPaymentPlan({ enabled: plan.enabled, paidWorks: plan.paidWorks });
+      if (!cancelled) {setTerms({price:plan.price??3900,free:plan.free??5,share:plan.share??70});setPaymentPlan({ enabled: plan.enabled, paidWorks: plan.paidWorks });}
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [purchaseUserId, activeTab]);
@@ -919,14 +921,14 @@ export default function WebtoonStudioPage() {
     }
   };
 
-  const buyWorkPass = async (workId: string) => {
+  const buyWorkPass = async (workId: string,product='pass',ep=0,recipient='') => {
     if (!purchaseUserId || paymentBusy) return;
     setPaymentBusy(true);
     setPaymentMessage('');
     try {
       const response = await fetch('/api/payments/portone', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'start', workId }),
+        body: JSON.stringify({ action: 'start', workId,product,ep,recipient,price:terms.price }),
       });
       const order = await response.json();
       if (!response.ok) throw new Error(order.error || '주문을 시작하지 못했습니다.');
@@ -1890,9 +1892,9 @@ export default function WebtoonStudioPage() {
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
                   <Zap className="w-5 h-5" />
                 </div>
-                <h2 className="text-sm sm:text-base font-bold text-white">1~5화 누구나 무료</h2>
+                <h2 className="text-sm sm:text-base font-bold text-white">1~{terms.free}화 누구나 무료</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  모든 연재작의 초반 1~5화를 무료로 감상하고, 마음에 드는 작품은 작품별 이용권으로 이어 보세요.
+                  모든 연재작의 초반 1~{terms.free}화를 무료로 감상하고, 마음에 드는 작품은 작품별 이용권으로 이어 보세요.
                 </p>
               </div>
 
@@ -1910,7 +1912,7 @@ export default function WebtoonStudioPage() {
                 <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-400">
                   <Award className="w-5 h-5" />
                 </div>
-                <h2 className="text-sm sm:text-base font-bold text-white">작가 70% · 플랫폼 30% 정산</h2>
+                <h2 className="text-sm sm:text-base font-bold text-white">작가 {terms.share}% · 플랫폼 {100-terms.share}% 정산</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   작품별 이용권 결제액에서 환불액과 카드·PG 수수료를 뺀 뒤 작가 70%, 플랫폼 30%로 배분합니다.
                 </p>
@@ -2133,12 +2135,12 @@ export default function WebtoonStudioPage() {
                 <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
                   <div className="text-[11px] text-slate-400 mb-0.5">무료 공개</div>
                   <div className="text-sm sm:text-base font-bold text-emerald-400">
-                    1~5화 무료
+                    1~{terms.free}화 무료
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800">
                   <div className="text-[11px] text-slate-400 mb-0.5">수익 배분</div>
-                  <div className="text-sm sm:text-base font-bold text-amber-300">작가 70% · 플랫폼 30%</div>
+                  <div className="text-sm sm:text-base font-bold text-amber-300">작가 {terms.share}% · 플랫폼 {100-terms.share}%</div>
                 </div>
               </div>
 
@@ -2196,7 +2198,7 @@ export default function WebtoonStudioPage() {
                 <span className="text-xs text-slate-400">
                   {isAdminLoggedIn
                     ? '관리자 모드: 전 회차 열람 가능'
-                    : '1~5화 무료 / 6화부터 작품 이용권'}
+                    : `1~${terms.free}화 무료 / ${terms.free+1}화부터 작품 이용권`}
                 </span>
               </div>
 
@@ -2241,7 +2243,7 @@ export default function WebtoonStudioPage() {
                               <span className="text-xs font-bold text-amber-400">
                                 제 {ep.num}화
                               </span>
-                              {ep.num <= 5 && (
+                              {ep.num <= terms.free && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
                                   무료
                                 </span>
@@ -2476,7 +2478,7 @@ export default function WebtoonStudioPage() {
                     제 {currentEpisode.num}화는 작품 이용권이 필요합니다
                   </h2>
                   <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-                    1~5화는 무료로 감상할 수 있으며, 6화부터는 해당 작품의 이용권이 필요합니다.
+                    1~{terms.free}화는 무료로 감상할 수 있으며, {terms.free+1}화부터는 해당 작품의 이용권이 필요합니다.
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
@@ -2548,12 +2550,12 @@ export default function WebtoonStudioPage() {
           <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-bold text-white">작품별 이용권</h2>
             {currentWork.id && <p className="text-sm font-semibold text-slate-200">{currentWork.title}</p>}
-            <p className="text-2xl font-bold text-amber-400">2,900원 <span className="text-sm text-slate-300">/ 30일</span></p>
-            <p className="text-sm text-slate-300">1~5화 무료 · 이용권 구매 시 선택한 작품의 6화부터 열람 · 자동 갱신 없음</p>
+            <p className="text-2xl font-bold text-amber-400">{terms.price.toLocaleString()}원 <span className="text-sm text-slate-300">/ 30일</span></p>
+            <p className="text-sm text-slate-300">1~{terms.free}화 무료 · 이용권 구매 시 선택한 작품의 {terms.free+1}화부터 열람 · 자동 갱신 없음</p>
             {paymentPlan.paidWorks.includes(currentWork.id) ? (
-              <button type="button" onClick={() => handleSelectWorkAndEpisode(currentWork.id, 6)}
+              <button type="button" onClick={() => handleSelectWorkAndEpisode(currentWork.id, terms.free+1)}
                 className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950">구매한 작품 보기</button>
-            ) : paymentPlan.enabled && currentWork.episodes.some((episode) => episode.num > 5) ? (
+            ) : paymentPlan.enabled && currentWork.episodes.some((episode) => episode.num > terms.free) ? (
               <button type="button" disabled={paymentBusy} onClick={() => {
                 if (purchaseUserId) void buyWorkPass(currentWork.id);
                 else { setAuthMode('login'); setActiveTab('settings'); }
@@ -2562,12 +2564,23 @@ export default function WebtoonStudioPage() {
               </button>
             ) : <p role="status" className="text-sm font-semibold text-slate-400">결제 준비 중</p>}
             {paymentPlan.enabled && purchaseUserId && !paymentPlan.paidWorks.includes(currentWork.id) &&
-              currentWork.episodes.some((episode) => episode.num > 5) && (
+              currentWork.episodes.some((episode) => episode.num > terms.free) && (
               <button type="button" disabled={paymentBusy} onClick={() => void redeemWorkPass(currentWork.id)}
                 className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-amber-300 disabled:opacity-40">
                 이 작품에 친구 초대 보상 사용
               </button>
             )}
+            {paymentPlan.enabled && purchaseUserId && currentWork.id && currentWork.authorId!==purchaseUserId && <div className="space-y-3">
+              {!paymentPlan.paidWorks.includes(currentWork.id)&&currentWork.episodes.some(ep=>ep.num>terms.free)&&<>
+              <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void buyWorkPass(currentWork.id,'episode',Number(new FormData(e.currentTarget).get('ep')));}}>
+                <select name="ep" aria-label="구매할 회차">{currentWork.episodes.filter(ep=>ep.num>terms.free).map(ep=><option key={ep.num} value={ep.num}>{ep.num}화</option>)}</select>
+                <button className="border rounded-lg p-2" disabled={paymentBusy}>회차 구매 · 200원</button></form>
+              {currentWork.completed&&<button disabled={paymentBusy} className="border rounded-lg p-2" onClick={()=>void buyWorkPass(currentWork.id,'collection')}>완결 전권 소장 · 9,900원</button>}</>}
+              <button disabled={paymentBusy} className="block border rounded-lg p-2" onClick={()=>void buyWorkPass(currentWork.id,'support')}>작가 후원 · 1,000원 (열람권 제외)</button>
+              <form className="flex gap-2 flex-wrap" onSubmit={e=>{e.preventDefault();const email=String(new FormData(e.currentTarget).get('recipient'));if(confirm(email+' 회원에게 선물할까요?'))void buyWorkPass(currentWork.id,'gift',0,email)}}>
+                <input className="min-w-0 p-2 rounded-lg" required type="email" name="recipient" placeholder="받는 회원 이메일"/>
+                <button className="border rounded-lg p-2" disabled={paymentBusy}>30일 선물 · {terms.price.toLocaleString()}원</button></form>
+            </div>}
             {paymentMessage && <p role="status" className="text-sm text-slate-200">{paymentMessage}</p>}
           </section>
           </>
@@ -2633,6 +2646,7 @@ export default function WebtoonStudioPage() {
         {/* ==================== 6. 설정 탭 (일반 독자 · 작가 회원가입/로그인 & 작가 스튜디오) ==================== */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
+            {libraryUserId&&<EmailCheck key={libraryUserId}/>}
             {isAdminLoggedIn && <><StudioConsole admin/><details><summary className="font-bold cursor-pointer">회원 관리</summary><MemberPanel/></details></>}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">신고 관리</h2>
@@ -3440,7 +3454,7 @@ export default function WebtoonStudioPage() {
                         <div className="p-4 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
                           <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
                             <Coins className="w-4 h-4 text-amber-400" />
-                            작품별 구독 수익 정산 현황 (작가 70% · 플랫폼 30%)
+                            작품별 구독 수익 정산 현황 (작가 {terms.share}% · 플랫폼 {100-terms.share}%)
                           </h3>
                           {workStats.length > 0 && (
                             <div className="space-y-2">

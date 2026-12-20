@@ -42,6 +42,7 @@ export async function PATCH(request: NextRequest) {
   if (owner && body.suspended) return reply({ error: '총괄 관리자 계정은 정지할 수 없습니다.' }, 403);
   const [updated] = await sql.transaction([
     sql`UPDATE webtoon_users SET suspended=${body.suspended} WHERE id=${body.id} RETURNING id`,
+    sql`INSERT INTO studio_log(actor,action,target) VALUES('admin',${body.suspended?'회원 정지':'정지 해제'},${body.id})`,
     sql`DELETE FROM webtoon_sessions WHERE user_id=${body.id} AND ${body.suspended}::boolean`
   ]);
   if (!updated.length) return reply({ error: '회원을 찾지 못했습니다.' }, 404);

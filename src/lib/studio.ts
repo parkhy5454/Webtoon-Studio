@@ -23,6 +23,10 @@ async function install(){
  sql`CREATE TABLE IF NOT EXISTS studio_info(work text primary key, note text default '', credits text default '', waiting boolean default false, featured boolean default false)`,
  sql`CREATE TABLE IF NOT EXISTS studio_reviews(work text, reader text, stars int, review text, added timestamptz default now(), primary key(work,reader))`,
  sql`CREATE TABLE IF NOT EXISTS studio_pass(reader text, work text, ep int, granted timestamptz default now(), primary key(reader,work,ep))`,
+ sql`CREATE TABLE IF NOT EXISTS studio_policy(singleton boolean primary key default true check(singleton),price int default 3900,free int default 5,share int default 70)`,
+ sql`INSERT INTO studio_policy(singleton) VALUES(true) ON CONFLICT DO NOTHING`,
+ sql`CREATE TABLE IF NOT EXISTS studio_emails(member text primary key, code text, sent timestamptz, attempts int default 0, verified timestamptz)`,
+ sql`CREATE TABLE IF NOT EXISTS studio_limits(bucket text primary key, minute bigint, hits int)`,
  sql`CREATE TABLE IF NOT EXISTS studio_news(id bigserial primary key, message text, posted timestamptz default now())`
  ]);
 }
@@ -30,5 +34,21 @@ export async function freeEpisodes(id?:string){
  if(!id)return [];
  const sql=getSql();
  return sql`SELECT p.work,p.ep FROM studio_pass p JOIN studio_info i ON i.work=p.work
- WHERE p.reader=${id} AND p.granted>now()-interval '24 hours'`;
+ WHERE p.reader=${id} AND p.granted>now()-interval '24 hours'
+ UNION SELECT work_id,episode_number FROM webtoon_payment_orders WHERE user_id=${id} AND product='episode' AND status IN ('PAID','PARTIAL_CANCELLED') AND expires_at>now()`;
+}
+
+export async function mail(to:string,subject:string,text:string){
+ const key=process.env.RESEND_API_KEY,from=process.env.RESET_FROM_EMAIL;
+ if(!key||!from)return false;
+ const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({from,to:[to],subject,text}),signal:AbortSignal.timeout(5000)});
+ return res.ok;
+}
+export async function ownerAlert(email:string){
+ await mail(email,'웹툰스튜디오 관리자 로그인 알림',new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' (한국 시간) 관리자 로그인이 있었습니다. 본인이 아니라면 비밀번호를 변경하고 등록된 세션을 확인해 주세요.').catch(()=>false);
+}
+
+export async function policy(){
+ const [row]=await getSql()`SELECT price,free,share FROM studio_policy`;
+ return {price:Number(row.price),free:Number(row.free),share:Number(row.share)};
 }

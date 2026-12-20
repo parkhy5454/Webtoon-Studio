@@ -20,10 +20,10 @@ export async function GET(request: NextRequest) {
         COALESCE((SELECT program.monthly_limit FROM webtoon_referral_programs program WHERE program.work_id = work.id), 0) AS "referralLimit",
         (SELECT count(*)::int FROM webtoon_referral_redemptions used WHERE used.work_id = work.id AND used.redeemed_at >= month.start_at) AS "referralUses",
         (SELECT count(DISTINCT receipt.user_id)::int FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id
-          AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.expires_at > NOW()) AS "paidReaders",
+          AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.product IN ('pass','gift') AND receipt.expires_at > NOW()) AS "paidReaders",
         (SELECT count(*)::int FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id AND receipt.paid_at >= month.start_at
           AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.fees IS NULL) AS "pendingFees",
-        (SELECT COALESCE(SUM(ROUND(GREATEST(receipt.amount - receipt.refunded - receipt.fees, 0) * 0.7)), 0)::text
+        (SELECT COALESCE(SUM(ROUND(GREATEST(receipt.amount - receipt.refunded - receipt.fees, 0) * receipt.creator_rate / 100.0)), 0)::text
           FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id AND receipt.paid_at >= month.start_at
           AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.fees IS NOT NULL) AS "creatorShare"
       FROM webtoon_creator_works work CROSS JOIN month WHERE work.author_id = ${user.id}
@@ -48,9 +48,9 @@ export async function POST(request: NextRequest) {
     await ensureReferralAccessSchema();
     const sql = getSql();
     const rows = await sql`
-      UPDATE webtoon_payment_orders SET fees = ${fees}
+      WITH changed AS (UPDATE webtoon_payment_orders SET fees = ${fees}
       WHERE id = ${id} AND paid_at IS NOT NULL AND amount >= ${fees}
-      RETURNING id
+      RETURNING id) INSERT INTO studio_log(actor,action,target) SELECT 'admin','수수료 변경',id FROM changed RETURNING id
     `;
     return NextResponse.json({ saved: !!rows.length }, { status: rows.length ? 200 : 404 });
   } catch {

@@ -3,7 +3,7 @@ import { ensureAuthSchema } from '@/lib/auth';
 import { getSql } from '@/lib/db';
 import { recordVerifiedFirstPayment } from '@/lib/referrals';
 
-export const PASS_PRICE = 2900;
+export const PASS_PRICE = 3900;
 export const PASS_DAYS = 30;
 
 export function paymentConfig() {
@@ -34,6 +34,8 @@ async function createPaymentSchema() {
       expires_at TIMESTAMPTZ
     )
   `;
+  await sql`ALTER TABLE webtoon_payment_orders ADD COLUMN IF NOT EXISTS product text NOT NULL DEFAULT 'pass',
+    ADD COLUMN IF NOT EXISTS episode_number int NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS beneficiary text, ADD COLUMN IF NOT EXISTS creator_rate int NOT NULL DEFAULT 70`;
   await sql`
     CREATE UNIQUE INDEX IF NOT EXISTS webtoon_pending_order_idx
     ON webtoon_payment_orders(user_id, work_id) WHERE status = 'PENDING'
@@ -58,7 +60,7 @@ export async function getPaidWorks(userId: string) {
   const sql = getSql();
   const rows = await sql`
     SELECT DISTINCT work_id FROM webtoon_payment_orders
-    WHERE user_id = ${userId} AND status IN ('PAID', 'PARTIAL_CANCELLED') AND expires_at > NOW()
+    WHERE COALESCE(beneficiary,user_id) = ${userId} AND product IN ('pass','gift','collection') AND status IN ('PAID', 'PARTIAL_CANCELLED') AND expires_at > NOW()
   `;
   return rows.map((row) => String(row.work_id));
 }
@@ -95,7 +97,7 @@ export async function verifyWorkPayment(paymentId: string, userId?: string) {
       status = ${payment.status}, refunded = ${payment.amount.cancelled},
       provider_updated_at = ${payment.updatedAt}::timestamptz,
       paid_at = COALESCE(${paidAt}::timestamptz, paid_at),
-      expires_at = COALESCE(expires_at, ${paidAt}::timestamptz + MAKE_INTERVAL(days => pass_days))
+      expires_at = CASE WHEN product IN ('collection','episode') AND ${paidAt}::timestamptz IS NOT NULL THEN 'infinity'::timestamptz ELSE COALESCE(expires_at, ${paidAt}::timestamptz + MAKE_INTERVAL(days => pass_days)) END
     WHERE id = ${paymentId} AND
       (provider_updated_at IS NULL OR provider_updated_at <= ${payment.updatedAt}::timestamptz)
     RETURNING status
