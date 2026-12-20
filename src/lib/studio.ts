@@ -1,0 +1,34 @@
+import { getSql } from '@/lib/db';
+let ready: Promise<void> | undefined;
+export function ensureStudio(){
+  return ready ??= install().catch(e=>{ready=undefined;throw e});
+}
+async function install(){
+ const sql=getSql();
+ await sql.transaction([
+ sql`CREATE TABLE IF NOT EXISTS studio_versions(id bigserial primary key, work text not null, saved timestamptz default now(), payload jsonb not null)`,
+ sql`CREATE INDEX IF NOT EXISTS studio_version_idx ON studio_versions(work,id DESC)`,
+ sql`CREATE OR REPLACE FUNCTION studio_save() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ IF OLD.payload IS DISTINCT FROM NEW.payload THEN
+ INSERT INTO studio_versions(work,payload) VALUES(OLD.id,OLD.payload);
+ DELETE FROM studio_versions WHERE work=OLD.id AND id IN (SELECT id FROM studio_versions WHERE work=OLD.id ORDER BY id DESC OFFSET 20);
+ END IF;
+ RETURN NEW;
+ END $$`,
+ sql`CREATE OR REPLACE TRIGGER studio_snapshot BEFORE UPDATE OF payload ON webtoon_creator_works FOR EACH ROW EXECUTE FUNCTION studio_save()`,
+ sql`CREATE TABLE IF NOT EXISTS studio_log(id bigserial primary key, actor text, action text, target text, at_time timestamptz default now())`,
+ sql`CREATE TABLE IF NOT EXISTS studio_hits(work text, ep int, reader text, day date default (now() at time zone 'Asia/Seoul')::date, furthest int, primary key(work,ep,reader,day))`,
+ sql`CREATE INDEX IF NOT EXISTS studio_hits_day ON studio_hits(day,work)`,
+ sql`CREATE TABLE IF NOT EXISTS studio_info(work text primary key, note text default '', credits text default '', waiting boolean default false, featured boolean default false)`,
+ sql`CREATE TABLE IF NOT EXISTS studio_reviews(work text, reader text, stars int, review text, added timestamptz default now(), primary key(work,reader))`,
+ sql`CREATE TABLE IF NOT EXISTS studio_pass(reader text, work text, ep int, granted timestamptz default now(), primary key(reader,work,ep))`,
+ sql`CREATE TABLE IF NOT EXISTS studio_news(id bigserial primary key, message text, posted timestamptz default now())`
+ ]);
+}
+export async function freeEpisodes(id?:string){
+ if(!id)return [];
+ const sql=getSql();
+ return sql`SELECT p.work,p.ep FROM studio_pass p JOIN studio_info i ON i.work=p.work
+ WHERE p.reader=${id} AND p.granted>now()-interval '24 hours'`;
+}

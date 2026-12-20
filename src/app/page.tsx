@@ -1,4 +1,6 @@
 'use client';
+import {Batch,upload as uploadCover} from './Batch';
+import {Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
 
 import MemberPanel from './MemberPanel';
 import React, { useState, useEffect, useRef } from 'react';
@@ -655,7 +657,7 @@ export default function WebtoonStudioPage() {
 
   // 열람 가능 여부 (1~5화 무료, 멤버십/관리자 검수 또는 본인 작품일 때 열람 가능)
   const canAccessEpisode = (work: WebtoonWork, epNum: number) => {
-    if (epNum <= 5) return true;
+    if (epNum <= 5 || work.episodes.some(ep=>ep.num===epNum && ep.temporary===true)) return true;
     if (isAdminLoggedIn || paymentPlan.paidWorks.includes(work.id)) return true;
     if (currentUser && work.authorId === currentUser.id) return true;
     return false;
@@ -747,6 +749,13 @@ export default function WebtoonStudioPage() {
   );
 
   const activeReaderCut = Math.min(readerCutIndex, Math.max(0, viewerImageCuts.length - 1));
+  useEffect(()=>{
+    if(!libraryUserId || isAdminLoggedIn || !isCurrentAccessible || !hasReadingContent || activeTab!=='viewer' || currentWork.authorId===libraryUserId)return;
+    const cut=(readerDirection==='vertical'?verticalCut:activeReaderCut)+1;
+    const timer=setTimeout(()=>{void studioSend('hit',readingWorkId,{ep:readingEpisode,cut}).catch(()=>{})},cut===1?100:900);
+    return ()=>clearTimeout(timer);
+  },[libraryUserId,isAdminLoggedIn,isCurrentAccessible,hasReadingContent,activeTab,currentWork.authorId,readerDirection,verticalCut,activeReaderCut,readingWorkId,readingEpisode]);
+  const openStudioWork=(id:string)=>{setActiveTab('works');setCatalogWorkId(id);requestAnimationFrame(()=>document.getElementById('catalog-work-detail')?.scrollIntoView())};
   const readerEpisodeKey = JSON.stringify([currentWork.id, currentEpisode.num]);
   const requestedReaderSrc = viewerImageCuts[activeReaderCut]?.img;
   const nextReaderSrc = viewerImageCuts[activeReaderCut + 1]?.img;
@@ -1823,6 +1832,7 @@ export default function WebtoonStudioPage() {
         {/* ==================== 1. 홈 탭 (이 앱이 어떤 서비스인지 소개하는 메인 랜딩) ==================== */}
         {activeTab === 'home' && (
           <div className="space-y-6">
+            <Discover works={works} favorites={library.filter(x=>x.saved||x.episode!==null).map(x=>x.workId)} open={openStudioWork}/>
             {recentReads.length > 0 && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">최근 본 작품 이어보기</h2>
               {recentReads.map((entry) => <button key={entry.workId} type="button" className="block text-left text-sm text-amber-300"
@@ -2099,6 +2109,7 @@ export default function WebtoonStudioPage() {
 
             {catalogSelectedWork && (
               <div id="catalog-work-detail" className="space-y-5 scroll-mt-20">
+            <Detail key={catalogSelectedWork.id} work={catalogSelectedWork} works={works} open={openStudioWork} member={!!libraryUserId&&currentUser?.id!==catalogSelectedWork.authorId}/>
             {/* 선택된 작품 상세 카드 */}
             <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950 p-6 sm:p-7">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 text-amber-300 text-xs font-semibold border border-amber-400/30 mb-3">
@@ -2622,7 +2633,7 @@ export default function WebtoonStudioPage() {
         {/* ==================== 6. 설정 탭 (일반 독자 · 작가 회원가입/로그인 & 작가 스튜디오) ==================== */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
-            {isAdminLoggedIn && <MemberPanel />}
+            {isAdminLoggedIn && <><StudioConsole admin/><details><summary className="font-bold cursor-pointer">회원 관리</summary><MemberPanel/></details></>}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">신고 관리</h2>
               <button type="button" className="text-amber-300" onClick={() => void loadReports()}>신고 목록 불러오기</button>
@@ -3069,7 +3080,7 @@ export default function WebtoonStudioPage() {
                                 onChange={(e) => setNewWorkCover(e.target.value)}
                                 placeholder="https://..."
                                 className="w-full min-w-0 max-w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                              />
+                              /><input type="file" aria-label="표지 파일 등록" className="mt-2 w-full" accept="image/png,image/jpeg,image/webp" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{setNewWorkCover(await uploadCover(await compressCutImage(file)));showToast('표지를 등록했습니다.')}catch{showToast('표지 업로드 실패')}}}/>
                             </div>
                           </div>
                           <div>
@@ -3094,6 +3105,7 @@ export default function WebtoonStudioPage() {
                       )}
 
                       {/* 서브탭 2: 회차(컷) 업로드 */}
+                      {creatorSubTab === 'newEpisode' && uploadWork && !uploadWork.completed && <Batch key={uploadWork.id} work={uploadWork} compress={compressCutImage}/>}
                       {creatorSubTab === 'newEpisode' && (
                         <form
                           onSubmit={handlePublishEpisode}
@@ -3423,6 +3435,7 @@ export default function WebtoonStudioPage() {
                       )}
 
                       {/* 서브탭 3: 작품별 수익 정산 */}
+                      {creatorSubTab === 'settlement' && <StudioConsole/>}
                       {creatorSubTab === 'settlement' && (
                         <div className="p-4 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
                           <h3 className="text-sm font-bold text-white flex items-center gap-1.5">

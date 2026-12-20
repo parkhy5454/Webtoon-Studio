@@ -1,3 +1,4 @@
+import {freeEpisodes} from '@/lib/studio';
 import { ensureLibrarySchema } from '@/lib/reader-library';
 import { ensureReferralAccessSchema, getReferralWorks } from '@/lib/referral-access';
 import { NextRequest, NextResponse } from 'next/server';
@@ -34,6 +35,7 @@ export async function GET(request: NextRequest) {
       ORDER BY created_at ASC
     `;
     const paidWorks = new Set(user ? [...await getPaidWorks(user.id), ...await getReferralWorks(user.id)] : []);
+    const passes = await freeEpisodes(user?.id);
     const now = Date.now();
     const works = rows.map(({ author_id, payload, created_at, updated_at, popularity }) => {
       const own = !!admin || user?.id === author_id;
@@ -45,7 +47,7 @@ export async function GET(request: NextRequest) {
         ...payload, popularity, createdAt: created_at, updatedAt: updated_at,
         latestRelease: Math.max(0, ...visible.map((ep) => Number(ep.releaseAt) || 0)),
         episodes: (own ? episodes : visible).map((ep) =>
-          canRead ? ep : { num: ep.num, title: ep.title, cuts: ep.num >= 1 && ep.num <= 5 ? ep.cuts : [] }),
+          canRead || passes.some(pass=>pass.work===payload.id && pass.ep===ep.num) ? {...ep, temporary: !canRead} : { num: ep.num, title: ep.title, cuts: ep.num >= 1 && ep.num <= 5 ? ep.cuts : [] }),
       };
     });
     return NextResponse.json({ works }, { headers: { 'Cache-Control': 'private, no-store' } });

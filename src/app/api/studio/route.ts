@@ -1,0 +1,80 @@
+import { NextRequest,NextResponse } from 'next/server';
+import {getSessionUser} from '@/lib/auth';
+import {getAdminSession} from '@/lib/admin-auth';
+import {ensurePaymentSchema} from '@/lib/work-payments';
+import {getSql} from '@/lib/db';
+const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+const deny=()=>reply({error:'접근 권한을 확인해 주세요.'},403);
+export async function GET(req:NextRequest){
+ await ensurePaymentSchema();
+ const sql=getSql(), q=req.nextUrl.searchParams, work=q.get('work')||'';
+ if(q.has('public')){
+ const days=Number(q.get('days'));
+ const ranking=await sql`SELECT work,count(*)::int AS views FROM studio_hits h
+ WHERE day >= (now() at time zone 'Asia/Seoul')::date - ${[1,7,30].includes(days)?days-1:6}::int
+ AND NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=h.work)
+ GROUP BY work ORDER BY views DESC,work LIMIT 10`;
+ const [news]=await sql`SELECT message FROM studio_news ORDER BY id DESC LIMIT 1`;
+ const info=await sql`SELECT i.* FROM studio_info i WHERE NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=i.work)`;
+ return reply({ranking,news:news?.message,info});
+ }
+ if(q.has('reviews')){
+ const reviews=await sql`SELECT stars,review,display_name FROM studio_reviews r JOIN webtoon_users u ON u.id=r.reader WHERE r.work=${work} AND NOT u.suspended AND NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=r.work) ORDER BY added DESC LIMIT 30`;
+ return reply({reviews});
+ }
+ const user=await getSessionUser(req),admin=await getAdminSession(req,user);
+ if(!admin && user?.role!=='creator')return deny();
+ const all=Boolean(admin)&&q.has('admin');
+ const works=await sql`SELECT w.id,w.payload->>'title' title,u.display_name author,
+ jsonb_array_length(w.payload->'episodes') episodes,h.deleted_by_author deleted,h.work_id IS NOT NULL hidden,
+ (SELECT count(*) FROM studio_hits WHERE work=w.id) views,
+ (SELECT count(distinct reader) FROM studio_hits WHERE work=w.id) readers,
+ (SELECT count(distinct user_id) FROM webtoon_payment_orders WHERE work_id=w.id AND expires_at>now() AND status IN ('PAID','PARTIAL_CANCELLED')) subscribers,
+ (SELECT coalesce(sum(amount-refunded),0) FROM webtoon_payment_orders WHERE work_id=w.id AND paid_at IS NOT NULL) sales
+ FROM webtoon_creator_works w JOIN webtoon_users u ON u.id=w.author_id LEFT JOIN webtoon_hidden_works h ON h.work_id=w.id
+ WHERE ${all} OR w.author_id=${user?.id??null} ORDER BY w.created_at DESC`;
+ const versions=await sql`SELECT v.id,v.work,v.saved FROM studio_versions v JOIN webtoon_creator_works w ON w.id=v.work WHERE w.author_id=${user?.id??null} ORDER BY v.id DESC`;
+ const daily=await sql`SELECT day,work,ep,count(*) views,round(avg(furthest),1) progress FROM studio_hits h JOIN webtoon_creator_works w ON w.id=h.work WHERE (${all} OR w.author_id=${user?.id??null}) GROUP BY day,work,ep ORDER BY day DESC LIMIT 500`;
+ if(!all)return reply({works,versions,daily});
+ const [totals]=await sql`SELECT count(*) members,count(*) FILTER(WHERE role='creator') authors,count(*) FILTER(WHERE (created_at at time zone 'Asia/Seoul')::date=(now() at time zone 'Asia/Seoul')::date) today FROM webtoon_users`;
+ const log=await sql`SELECT * FROM studio_log ORDER BY id DESC LIMIT 50`;
+ const orders=await sql`SELECT id,work_id,status,amount,refunded,fees,paid_at FROM webtoon_payment_orders WHERE paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 100`;
+ return reply({works,versions,daily,totals,log,orders});
+}
+export async function POST(req:NextRequest){
+ if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return deny();
+ await ensurePaymentSchema();
+ const sql=getSql(), user=await getSessionUser(req),admin=await getAdminSession(req,user);
+ if(!admin&&!user)return deny();
+ const actor=user?.id??'admin-master';
+ const b=await req.json(),action=String(b.action),work=String(b.work||'').slice(0,200),message=String(b.message||'').trim().slice(0,500);
+ const audit=sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},${action},${work})`;
+ if(admin&&action==='notice'){
+ await sql.transaction([sql`INSERT INTO studio_news(message) VALUES(${message})`,audit]);return reply({ok:true});
+ }
+ const [w]=await sql`SELECT author_id, EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=${work}) hidden FROM webtoon_creator_works WHERE id=${work}`;
+ if(!w)return deny();
+ const owner=user?.id===w.author_id;
+ if(admin&&action==='feature'){
+ await sql.transaction([sql`INSERT INTO studio_info(work,featured) VALUES(${work},true) ON CONFLICT(work) DO UPDATE SET featured=NOT studio_info.featured`,audit]);
+ }else if(admin&&action==='hide'){
+ await sql.transaction([sql`INSERT INTO webtoon_hidden_works(work_id) VALUES(${work}) ON CONFLICT DO NOTHING`,audit]);
+ }else if((admin||owner)&&action==='restore'){
+ const [rows]=await sql.transaction([sql`DELETE FROM webtoon_hidden_works WHERE work_id=${work} AND (deleted_by_author=${owner} OR (${!!admin} AND NOT deleted_by_author)) RETURNING work_id`,audit]);
+ if(!rows.length)return deny();
+ }else if(owner&&action==='version'&&/^\d+$/.test(b.version)){
+ await sql.transaction([sql`UPDATE webtoon_creator_works w SET payload=v.payload,updated_at=now() FROM studio_versions v WHERE v.work=w.id AND w.id=${work} AND v.id=${b.version} AND w.author_id=${actor}`,audit]);
+ }else if(owner&&action==='profile'){
+ await sql.transaction([sql`INSERT INTO studio_info(work,note,credits,waiting) VALUES(${work},${message},${String(b.credits||'').slice(0,200)},${b.waiting===true}) ON CONFLICT(work) DO UPDATE SET note=excluded.note,credits=excluded.credits,waiting=excluded.waiting`,audit]);
+ }else if(!w.hidden&&user&&!owner&&!admin&&action==='hit'&&Number.isSafeInteger(b.ep)&&Number.isSafeInteger(b.cut)&&b.cut>0&&b.cut<=10000){
+ await sql`INSERT INTO studio_hits(work,ep,reader,furthest) SELECT ${work},${b.ep},${actor},${b.cut} FROM webtoon_creator_works WHERE id=${work} AND payload->'episodes' @> jsonb_build_array(jsonb_build_object('num',${b.ep}::int)) ON CONFLICT(work,ep,reader,day) DO UPDATE SET furthest=greatest(studio_hits.furthest,excluded.furthest)`;
+ }else if(!w.hidden&&user&&!owner&&action==='review'&&[1,2,3,4,5].includes(b.stars)){
+ await sql`INSERT INTO studio_reviews(work,reader,stars,review) VALUES(${work},${actor},${b.stars},${message}) ON CONFLICT(work,reader) DO UPDATE SET stars=excluded.stars,review=excluded.review,added=now()`;
+ }else if(!w.hidden&&user&&!owner&&action==='wait'&&Number.isInteger(b.ep)&&b.ep>5&&b.ep<=2147483647){
+ const [,rows]=await sql.transaction([sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor+'-wait'},0))`,
+ sql`INSERT INTO studio_pass(reader,work,ep) SELECT ${actor},${work},${b.ep} FROM studio_info i JOIN webtoon_creator_works w ON w.id=i.work WHERE i.work=${work} AND waiting AND EXISTS (SELECT 1 FROM jsonb_array_elements(w.payload->'episodes') e WHERE e->'num'=to_jsonb(${b.ep}::int) AND (e->>'releaseAt' IS NULL OR (e->>'releaseAt')::bigint BETWEEN 1 AND extract(epoch FROM now())*1000))
+ AND NOT EXISTS(SELECT 1 FROM studio_pass WHERE reader=${actor} AND granted>now()-interval '24 hours') ON CONFLICT(reader,work,ep) DO UPDATE SET granted=now() RETURNING ep`]);
+ if(!rows.length)return reply({error:'무료 이용 후 24시간이 지나야 다시 사용할 수 있습니다.'},409);
+ }else return deny();
+ return reply({ok:true});
+}

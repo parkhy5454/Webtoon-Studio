@@ -1,0 +1,89 @@
+'use client';
+import {useState,useEffect} from 'react';
+type Work={id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
+type Info={work:string;featured:boolean;waiting:boolean;credits:string;note:string};
+type Report={works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
+daily:{work:string;ep:number;day:string;views:string;progress:string}[];
+versions:{id:string;work:string;saved:string}[];
+totals?:{members:string;authors:string;today:string};orders?:{id:string;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
+log?:{id:string;action:string;target:string;at_time:string}[]};
+const btn="rounded-lg border border-slate-400 px-3 py-2 text-sm font-semibold";
+const box="space-y-3 py-4 border-b border-slate-600";
+const field="w-full rounded-lg bg-white text-slate-900 p-3 border border-slate-400";
+export async function send(action:string,work:string,body:Record<string,unknown>={}){
+ const res=await fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,action,work})});
+ if(!res.ok)throw new Error((await res.json()).error||'처리하지 못했습니다.');
+}
+function useData<T>(url:string){
+ const [data,set]=useState<T>(),[error,fail]=useState(false),[rev,refresh]=useState(0);
+ useEffect(()=>{let live=true;fail(false);set(undefined);
+ fetch('/api/studio?'+url,{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>{if(live)set(v)}).catch(()=>{if(live)fail(true)});
+ return ()=>{live=false}
+ },[url,rev]);
+ return {data,error,reload:()=>refresh(x=>x+1)};
+}
+export function Discover({works,favorites,open}:{works:Work[];favorites:string[];open:(id:string)=>void}){
+ const [days,set]=useState(7);
+ const {data}=useData<{news:string;ranking:{work:string;views:number}[];info:Info[]}>('public&days='+days);
+ if(!data)return null;
+ const genres=works.filter(w=>favorites.includes(w.id)).flatMap(w=>w.genre.split(/[,/]/).map(v=>v.trim()));
+ const picks=works.filter(w=>w.episodes.length&&!favorites.includes(w.id)&&w.genre.split(/[,/]/).some(g=>genres.includes(g.trim()))).slice(0,5);
+ return <section className={box}>
+ {data.news&&<p className="font-bold text-amber-300">공지 · {data.news}</p>}
+ {works.filter(w=>data.info.some(i=>i.featured&&i.work===w.id)).map(w=><button className={btn} key={w.id} onClick={()=>open(w.id)}>추천작 · {w.title}</button>)}
+ {picks.length>0&&<div className="flex flex-wrap gap-2"><strong className="w-full">내가 좋아하는 장르</strong>{picks.map(w=><button className={btn} key={w.id} onClick={()=>open(w.id)}>{w.title}</button>)}</div>}
+ <div className="flex items-center justify-between"><h2 className="font-bold">인기 TOP 10</h2><select className={btn} value={days} onChange={e=>set(+e.target.value)}><option value={1}>오늘</option><option value={7}>최근 7일</option><option value={30}>최근 30일</option></select></div>
+ {data.ranking.length===0&&<p className="text-sm">첫 독자의 열람을 기다리고 있어요.</p>}
+ {data.ranking.map((r,i)=>{const w=works.find(v=>v.id===r.work);return w&&<button className="flex w-full gap-3 text-left" key={r.work} onClick={()=>open(r.work)}><b className="text-amber-400">{i+1}</b>{w.title}<span className="ml-auto">{r.views}회</span></button>})}
+ </section>
+}
+export function Detail({work,works,open,member}:{work:Work;works:Work[];open:(id:string)=>void;member:boolean}){
+ const {data}=useData<{info:Info[]}>('public');
+ const info=data?.info.find(v=>v.work===work.id);
+ const {data:reviews,reload}=useData<{reviews:{display_name:string;stars:number;review:string}[]}>('reviews&work='+encodeURIComponent(work.id));
+ const [msg,set]=useState('');
+ return <section className={box}>
+ <details><summary className="cursor-pointer font-bold">{work.authorName} 작가의 작품</summary>
+ {works.filter(w=>w.authorId===work.authorId).map(w=><button key={w.id} className={btn} onClick={()=>open(w.id)}>{w.title}</button>)}</details>
+ {info?.credits&&<p>{info.credits}</p>}{info?.note&&<p>연재 안내 · {info.note}</p>}
+ {info?.waiting&&work.episodes.some(e=>e.num>5)&&<form className="flex flex-wrap gap-2" onSubmit={async e=>{e.preventDefault();const ep=Number(new FormData(e.currentTarget).get('ep'));try{await send('wait',work.id,{ep});location.assign('/?work='+encodeURIComponent(work.id)+'&episode='+ep)}catch(e){set(String(e))}}}>
+ <strong className="w-full">기다리면 무료 · 하루 한 편, 24시간 열람</strong>
+ <select name="ep" className={btn}>{work.episodes.filter(e=>e.num>5).map(e=><option key={e.num} value={e.num}>{e.num}화</option>)}</select><button className={btn} disabled={!member}>{member?'무료로 열기':'로그인 필요'}</button></form>}
+ <details><summary className="cursor-pointer">별점과 리뷰</summary>
+ {member&&<form className={box} onSubmit={async e=>{e.preventDefault();const d=new FormData(e.currentTarget);try{await send('review',work.id,{stars:Number(d.get('stars')),message:d.get('message')});reload();set('저장했습니다.')}catch(e){set(String(e))}}}>
+ <select className={btn} name="stars">{[5,4,3,2,1].map(n=><option key={n} value={n}>{n}점</option>)}</select>
+ <input className={field} name="message" maxLength={500} placeholder="작품에 대한 한마디"/><button className={btn}>내 리뷰 저장</button></form>}
+ {reviews?.reviews.map((r,i)=><p className="break-words py-2" key={i}>★ {r.stars} · {r.display_name}　{r.review}</p>)}</details>
+ <p role="status">{msg}</p></section>
+}
+export function Console({admin=false}:{admin?:boolean}){
+ const {data,error,reload}=useData<Report>(admin?'admin':'creator');
+ const {data:meta,reload:refresh}=useData<{info:Info[]}>('public');
+ const [msg,set]=useState('');
+ async function act(action:string,id:string,body={}){
+ try{await send(action,id,body);set('저장했습니다. 작품 목록은 새로고침하면 갱신됩니다.');reload();refresh()}catch(e){set(String(e))}
+ }
+ if(!data)return <button type="button" className={btn} onClick={reload}>{error?'통계 다시 불러오기':'통계를 불러오는 중…'}</button>;
+ const total=data.totals;
+ return <section className={box}>
+ <h2 className="font-bold text-lg">{admin?'운영 대시보드':'작품 통계 · 연재 설정 · 복구'}</h2>
+ {total&&<><p>회원 {total.members}명 · 오늘 가입 {total.today}명 · 작가 {total.authors}명</p>
+ <form className="space-y-2" onSubmit={e=>{e.preventDefault();void act('notice','',{message:new FormData(e.currentTarget).get('message')})}}><input className={field} name="message" maxLength={500} placeholder="홈 공지 입력 · 비워서 저장하면 내립니다"/><button className={btn}>공지 저장</button></form></>}
+ <p>작품 {data.works.length}편 · 등록 {data.works.reduce((s,w)=>s+Number(w.episodes||0),0)}화 · 누적 결제액(환불 제외) {data.works.reduce((s,w)=>s+Number(w.sales),0).toLocaleString()}원</p>
+ <p className="text-xs">조회는 집계 시작 후 로그인 독자별 하루 한 회차당 1회로 계산합니다.</p>
+ <p role="status">{msg}</p>
+ {data.works.map(w=>{const info=meta?.info.find(i=>i.work===w.id);return <details className={box} key={w.id}><summary className="cursor-pointer font-bold">{w.deleted?'휴지통 · ':w.hidden?'비공개 · ':''}{w.title} · {w.author}</summary>
+ <p>조회 {w.views}회 · 독자 {w.readers}명 · 유료 {w.subscribers}명 · {Number(w.sales).toLocaleString()}원</p>
+ {w.hidden?((w.deleted&&!admin)||(!w.deleted&&admin))&&<button className={btn} onClick={()=>confirm('작품을 복구할까요?')&&act('restore',w.id)}>복구</button>:admin?<div className="flex gap-2"><button className={btn} onClick={()=>act('feature',w.id)}>{info?.featured?'추천 해제':'홈 추천'}</button><button className={btn} onClick={()=>confirm('작품을 비공개로 변경할까요?')&&act('hide',w.id)}>비공개</button></div>:meta&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void act('profile',w.id,{credits:d.get('credits'),message:d.get('message'),waiting:d.has('wait')})}}>
+ <input name="credits" className={field} defaultValue={info?.credits} maxLength={200} placeholder="원작 · 글 · 그림 · 저작권 정보"/>
+ <input name="message" className={field} defaultValue={info?.note} maxLength={500} placeholder="연재 요일, 휴재 및 복귀 안내"/>
+ <label className="block"><input name="wait" type="checkbox" defaultChecked={info?.waiting}/> 기다리면 무료 참여 (24시간 1편 · 정산 제외)</label><button className={btn}>참여 및 정보 저장</button></form>}
+ {!admin&&<details><summary>작품 전체 수정 이력 · 최근 20개</summary>{data.versions.filter(v=>v.work===w.id).map(v=><button key={v.id} className={btn} onClick={()=>confirm('모든 회차와 작품 정보를 해당 시점으로 되돌릴까요?')&&act('version',w.id,{version:v.id})}>{new Date(v.saved).toLocaleString('ko-KR')} 복원</button>)}</details>}
+ {data.daily.filter(d=>d.work===w.id).slice(0,30).map(d=><p key={d.day+d.ep}>{String(d.day).slice(0,10)} · {d.ep}화 · {d.views}회 · 평균 도달 {d.progress}컷</p>)}
+ </details>})}
+ {data.orders&&<details><summary>최근 결제·환불 내역</summary>{data.orders.map(o=><p className="break-all" key={o.id}>{o.id} · {o.status} · 결제 {o.amount}원 · 환불 {o.refunded}원 · 수수료 {o.fees??'미확정'}</p>)}</details>}
+ {data.log&&<details><summary>최근 운영 기록</summary>{data.log.map(l=><p key={l.id}>{new Date(l.at_time).toLocaleString('ko-KR')} · {l.action} · {l.target}</p>)}</details>}
+ <button className={btn} onClick={()=>window.print()}>인쇄 / PDF 저장</button>
+ <button className={btn} onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF작품,조회,독자,유료,매출\r\n'+data.works.map(w=>['"작품 · '+w.title.replace(/"/g,'""')+'"',w.views,w.readers,w.subscribers,w.sales].join(',')).join('\r\n')],{type:'text/csv'}));a.download='작품통계.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}}>통계 CSV</button>
+ </section>
+}

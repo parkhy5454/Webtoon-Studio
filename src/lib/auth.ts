@@ -1,3 +1,4 @@
+import {ensureStudio} from './studio';
 import { createHash, randomBytes, scrypt as nodeScrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { NextRequest } from 'next/server';
@@ -79,6 +80,7 @@ export async function ensureAuthSchema() {
       AND NOT EXISTS (SELECT 1 FROM webtoon_owner_binding)
     ON CONFLICT DO NOTHING`;
   await sql`CREATE INDEX IF NOT EXISTS webtoon_creator_works_author_idx ON webtoon_creator_works(author_id)`;
+  await ensureStudio();
 }
 
 export async function hashPassword(password: string) {

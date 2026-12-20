@@ -30,6 +30,10 @@ export async function GET(
           WHERE work.author_id = asset.uploader_user_id
           AND NOT EXISTS (SELECT 1 FROM webtoon_hidden_works hidden WHERE hidden.work_id = work.id)
           AND (
+            EXISTS (SELECT 1 FROM studio_pass p WHERE p.work=work.id AND p.reader=${user?.id??null}
+              AND p.granted>now()-interval '24 hours' AND jsonb_path_exists(work.payload,
+              '$.episodes[*] ? (@.num == $ep && (!exists(@.releaseAt) || (@.releaseAt > 0 && @.releaseAt <= $now))).cuts[*] ? (@.img == $image)',
+              jsonb_build_object('ep',p.ep,'image',${imageUrl}::jsonb,'now',extract(epoch from now())*1000),true)) OR
             work.payload->'coverImg' = ${imageUrl}::jsonb OR
             jsonb_path_exists(work.payload, '$.episodes[*] ? (@.num >= 1 && @.num <= 5 && (!exists(@.releaseAt) || (@.releaseAt > 0 && @.releaseAt <= $now))).cuts[*] ? (@.img == $image)', jsonb_build_object('image', ${imageUrl}::jsonb, 'now', EXTRACT(EPOCH FROM NOW()) * 1000), true) OR (
               ${paidWorks}::jsonb ? work.id AND
