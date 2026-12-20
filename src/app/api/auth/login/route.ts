@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { hasDatabaseUrl, getSql } from '@/lib/db';
-import { getSessionUser, createSession, ensureAuthSchema, verifyPassword, AUTH_COOKIE, sessionCookieOptions } from '@/lib/auth';
+import { isBoundOwner, createSession, ensureAuthSchema, verifyPassword, AUTH_COOKIE, sessionCookieOptions } from '@/lib/auth';
 
-import { canRequestAdmin, ADMIN_COOKIE, adminCookieOptions, startAdminSession } from '@/lib/admin-auth';
+import { ADMIN_COOKIE, adminCookieOptions, startAdminSession } from '@/lib/admin-auth';
 
 export const runtime = 'nodejs';
 
@@ -46,15 +46,6 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = startAdminSession(email, password);
-    if (body.adminOnly === true) {
-      const creator = await getSessionUser(request);
-      if (!admin || creator?.role !== 'creator' || creator.email !== admin.user.email) {
-        return NextResponse.json({ error: '관리자 인증에 실패했습니다. 관리자 비밀번호와 로그인 상태를 확인해 주세요.' }, { status: 401 });
-      }
-      const response = NextResponse.json({ user: { ...creator, isAdmin: true } }, { headers: { 'Cache-Control': 'private, no-store' } });
-      response.cookies.set(ADMIN_COOKIE, admin.token, adminCookieOptions());
-      return response;
-    }
     if (admin) {
       await ensureAuthSchema();
       const [creator] = await sql`
@@ -79,11 +70,12 @@ export async function POST(request: NextRequest) {
 
     await ensureAuthSchema();
     const rows = await sql`
-      SELECT id, role, display_name, email, password_hash, suspended, created_at
+      SELECT id, role, display_name, email, password_hash, suspended, created_at,
+        EXISTS (SELECT 1 FROM webtoon_owner_binding b WHERE b.user_id = webtoon_users.id) AS bound_owner
       FROM webtoon_users WHERE email = ${email} LIMIT 1
     `;
     const row = rows[0] as
-      | { id: string; role: 'reader' | 'creator'; display_name: string; email: string; password_hash: string; suspended: boolean; created_at: Date | string }
+      | { bound_owner: boolean; id: string; role: 'reader' | 'creator'; display_name: string; email: string; password_hash: string; suspended: boolean; created_at: Date | string }
       | undefined;
     const valid = row ? await verifyPassword(password, row.password_hash) : false;
     if (!row || !valid) {
@@ -96,7 +88,7 @@ export async function POST(request: NextRequest) {
       user: {
         id: row.id,
         role: row.role,
-        canRequestAdmin: row.role === 'creator' && canRequestAdmin(row.email),
+        isAdmin: isBoundOwner(row),
         displayName: row.display_name,
         email: row.email,
         joinedAt: new Date(row.created_at).toLocaleDateString('ko-KR'),

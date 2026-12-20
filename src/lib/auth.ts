@@ -8,6 +8,7 @@ export const AUTH_COOKIE = 'webtoon_session';
 const SESSION_DAYS = 30;
 
 export interface PublicUser {
+  isAdmin?: boolean;
   id: string;
   role: 'reader' | 'creator';
   displayName: string;
@@ -63,6 +64,20 @@ export async function ensureAuthSchema() {
     )
   `;
   await sql`ALTER TABLE webtoon_hidden_works ADD COLUMN IF NOT EXISTS deleted_by_author BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`CREATE TABLE IF NOT EXISTS webtoon_owner_binding (
+    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
+    user_id TEXT NOT NULL UNIQUE
+  )`;
+  // Pin the original creator once. A later registration cannot inherit this grant.
+  await sql`INSERT INTO webtoon_owner_binding (singleton, user_id)
+    SELECT true, u.id FROM webtoon_users u
+    WHERE u.email = ${process.env.ADMIN_EMAIL?.trim().toLowerCase() || ''}
+      AND u.role = 'creator' AND NOT u.suspended
+      AND u.created_at < TIMESTAMPTZ '2026-12-20 00:00:00+09'
+      AND EXISTS (SELECT 1 FROM webtoon_creator_works w WHERE w.author_id = u.id
+        AND w.id IN ('work-1794962336816','work-1795312855787','work-1795325684562'))
+      AND NOT EXISTS (SELECT 1 FROM webtoon_owner_binding)
+    ON CONFLICT DO NOTHING`;
   await sql`CREATE INDEX IF NOT EXISTS webtoon_creator_works_author_idx ON webtoon_creator_works(author_id)`;
 }
 
@@ -102,17 +117,19 @@ export async function getSessionUser(request: NextRequest): Promise<PublicUser |
   if (!token) return null;
   const sql = getSql();
   const rows = await sql`
-    SELECT u.id, u.role, u.display_name, u.email, u.created_at
+    SELECT u.id, u.role, u.display_name, u.email, u.created_at,
+      EXISTS (SELECT 1 FROM webtoon_owner_binding b WHERE b.user_id = u.id) AS bound_owner
     FROM webtoon_sessions s
     JOIN webtoon_users u ON u.id = s.user_id
     WHERE s.token_hash = ${digestToken(token)} AND s.expires_at > NOW() AND COALESCE((to_jsonb(u)->>'suspended')::boolean, false) = false
     LIMIT 1
   `;
   const row = rows[0] as
-    | { id: string; role: 'reader' | 'creator'; display_name: string; email: string; created_at: Date | string }
+    | { bound_owner: boolean; id: string; role: 'reader' | 'creator'; display_name: string; email: string; created_at: Date | string }
     | undefined;
   if (!row) return null;
   return {
+    isAdmin: isBoundOwner(row),
     id: row.id,
     role: row.role,
     displayName: row.display_name,
@@ -135,3 +152,8 @@ export const sessionCookieOptions = (expires: Date) => ({
   path: '/',
   expires,
 });
+
+export function isBoundOwner(row: { bound_owner: boolean; role: string; email: string }) {
+  return row.bound_owner === true && row.role === 'creator' && !!row.email &&
+    row.email === process.env.ADMIN_EMAIL?.trim().toLowerCase();
+}

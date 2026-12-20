@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   // Record the actual fee from the PG statement, never a browser-estimated percentage.
-  if (!getAdminSession(request)) return NextResponse.json({ error: '관리자 권한이 필요합니다.' }, { status: 403 });
+  if (!(await getAdminSession(request))) return NextResponse.json({ error: '관리자 권한이 필요합니다.' }, { status: 403 });
   try {
     const body = await request.json();
     const id = typeof body?.paymentId === 'string' ? body.paymentId : '';

@@ -1,3 +1,4 @@
+import { getSessionUser, type PublicUser } from './auth';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 
@@ -33,7 +34,7 @@ export function startAdminSession(email: string, password: string) {
   return { token: payload + '.' + sign(payload, config), user: user(config.email) };
 }
 
-export function getAdminSession(request: NextRequest) {
+export function getSignedAdmin(request: NextRequest) {
   const token = request.cookies.get(ADMIN_COOKIE)?.value;
   const config = settings();
   if (!token || !config) return null;
@@ -49,7 +50,10 @@ export function adminCookieOptions(clear = false) {
 }
 
 
-// This flag controls the prompt only. Privileged APIs still verify the signed cookie.
-export function canRequestAdmin(email: string) {
-  return Boolean(email && email.toLowerCase() === process.env.ADMIN_EMAIL?.trim().toLowerCase());
+
+export async function getAdminSession(request: NextRequest, member?: PublicUser | null) {
+  const signed = getSignedAdmin(request);
+  if (signed) return signed;
+  const active = member === undefined ? await getSessionUser(request) : member;
+  return active?.isAdmin ? user(active.email) : null;
 }

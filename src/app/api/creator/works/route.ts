@@ -20,8 +20,9 @@ export async function GET(request: NextRequest) {
   try {
     await ensureLibrarySchema();
     const sql = getSql();
-    const admin = getAdminSession(request);
-    const user = admin ? null : await getSessionUser(request);
+    const member = await getSessionUser(request);
+    const admin = await getAdminSession(request, member);
+    const user = admin ? null : member;
     const rows = await sql`
       SELECT author_id, payload, created_at, updated_at,
         (SELECT count(*)::int FROM webtoon_reader_library l WHERE l.work_id = w.id AND l.user_id <> w.author_id

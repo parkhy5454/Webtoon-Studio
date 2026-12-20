@@ -10,7 +10,7 @@ function reply(data: unknown, status = 200) {
 }
 
 export async function GET(request: NextRequest) {
-  if (!getAdminSession(request)) return reply({ error: '총괄 관리자 로그인이 필요합니다.' }, 403);
+  if (!(await getAdminSession(request))) return reply({ error: '총괄 관리자 로그인이 필요합니다.' }, 403);
   await ensurePaymentSchema();
   const rows = await getSql()`
     SELECT u.id, u.display_name AS name, u.email, u.role, u.suspended,
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  if (!getAdminSession(request) || request.headers.get('origin') !== request.nextUrl.origin ||
+  if (!(await getAdminSession(request)) || request.headers.get('origin') !== request.nextUrl.origin ||
       !request.headers.get('content-type')?.startsWith('application/json')) {
     return reply({ error: '관리자 권한을 확인해 주세요.' }, 403);
   }
@@ -38,6 +38,8 @@ export async function PATCH(request: NextRequest) {
   }
   await ensurePaymentSchema();
   const sql = getSql();
+  const [owner] = await sql`SELECT user_id FROM webtoon_owner_binding WHERE user_id = ${body.id}`;
+  if (owner && body.suspended) return reply({ error: '총괄 관리자 계정은 정지할 수 없습니다.' }, 403);
   const [updated] = await sql.transaction([
     sql`UPDATE webtoon_users SET suspended=${body.suspended} WHERE id=${body.id} RETURNING id`,
     sql`DELETE FROM webtoon_sessions WHERE user_id=${body.id} AND ${body.suspended}::boolean`

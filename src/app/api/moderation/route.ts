@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   try {
     const sql = await prepare();
     if (request.nextUrl.searchParams.get('queue') === '1') {
-      if (!getAdminSession(request)) return reply({}, 403);
+      if (!(await getAdminSession(request))) return reply({}, 403);
       const reports = await sql`
         SELECT r.id::text, r.kind, r.target, r.reason, r.status,
           CASE WHEN r.kind = 'work' THEN w.payload->>'title' ELSE d.content END AS preview,
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const sql = await prepare();
     if (body.action === 'resolve') {
-      if (!getAdminSession(request)) return reply({}, 403);
+      if (!(await getAdminSession(request))) return reply({}, 403);
       const id = String(body.id);
       const state = body.state;
       if (!/^\d{1,18}$/.test(id) || !['hide', 'restore', 'dismiss'].includes(state)) return reply({}, 400);

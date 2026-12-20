@@ -16,8 +16,9 @@ export async function GET(
     const { id } = await context.params;
     await ensureAuthSchema();
     const sql = getSql();
-    const admin = getAdminSession(request);
-    const user = admin ? null : await getSessionUser(request);
+    const member = await getSessionUser(request);
+    const admin = await getAdminSession(request, member);
+    const user = admin ? null : member;
     const paidWorks = JSON.stringify(user ? [...await getPaidWorks(user.id), ...await getReferralWorks(user.id)] : []);
     const imageUrl = JSON.stringify(`/api/uploads/${id}`);
     const rows = await sql`
