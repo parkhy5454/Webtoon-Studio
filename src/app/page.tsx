@@ -421,10 +421,11 @@ export default function WebtoonStudioPage() {
   const [inviteStatus, setInviteStatus] = useState('');
   const [referralCode, setReferralCode] = useState<string | null>(null);
   const [inviteSummary, setInviteSummary] = useState<{
-    userId: string; url: string; signups: number; paid: number; rewards: number;
+    userId: string; url: string; signups: number; paid: number; rewards: number; history: { workId: string; used: string; expires: string }[];
   } | null>(null);
   const [inviteError, setInviteError] = useState(false);
-  const inviteUserId = currentUser?.id;
+  const [inviteRevision, setInviteRevision] = useState(0);
+  const inviteUserId = currentUser?.role === 'admin' ? undefined : currentUser?.id;
   const ownInvite = inviteSummary?.userId === inviteUserId ? inviteSummary : null;
 
   useEffect(() => {
@@ -448,7 +449,7 @@ export default function WebtoonStudioPage() {
     setInviteSummary(null);
     setInviteError(false);
     setInviteStatus('');
-    if (!inviteUserId || activeTab !== 'settings') return;
+    if (!inviteUserId || activeTab !== 'membership') return;
     const controller = new AbortController();
     void fetch('/api/referrals', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => {
@@ -459,14 +460,14 @@ export default function WebtoonStudioPage() {
         url.searchParams.set('ref', data.code);
         setInviteSummary({
           userId: inviteUserId, url: url.toString(),
-          signups: data.signups, paid: data.paid, rewards: data.rewards,
+          signups: data.signups, paid: data.paid, rewards: data.rewards, history: data.history ?? [],
         });
       })
       .catch(() => {
         if (!controller.signal.aborted) setInviteError(true);
       });
     return () => controller.abort();
-  }, [activeTab, inviteUserId]);
+  }, [activeTab, inviteUserId, inviteRevision]);
   const inviteTerms = '친구가 가입 후 첫 결제를 완료하면, 두 사람 모두 참여 작품 1편을 30일간 무료로 감상할 수 있어요.';
   const inviteNotice = paymentPlan.enabled
     ? '초대받은 친구의 첫 결제가 확인되면 무료 이용권이 지급됩니다.'
@@ -882,6 +883,7 @@ export default function WebtoonStudioPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? '무료 이용권을 사용할 수 없습니다.');
+      setInviteRevision(n => n + 1);
       await refreshPaymentPlan();
       const catalog = await fetch('/api/creator/works', { cache: 'no-store' });
       if (catalog.ok) {
@@ -2492,6 +2494,49 @@ export default function WebtoonStudioPage() {
 
         {/* ==================== 4. 멤버십 탭 ==================== */}
         {activeTab === 'membership' && (
+          <>
+            <section id="friend-invite" className="scroll-mt-20 space-y-3 rounded-2xl border border-amber-400/50 bg-slate-900 p-4">
+              <h2 className="text-base font-bold text-white">🎁 친구 초대하고 둘 다 무료로 즐기세요!</h2>
+              <p className="text-sm text-slate-200">{inviteTerms}</p>
+              <p className="text-xs text-amber-300">{inviteNotice}</p>
+              {ownInvite ? (
+                <p className="text-xs text-slate-300">
+                  초대 가입 {ownInvite.signups}명 · 첫 결제 {ownInvite.paid}명 · 보유 {Math.max(0, ownInvite.rewards - ownInvite.history.length)}장
+                </p>
+              ) : (
+                <p role="status" className="text-xs text-slate-300">
+                  {inviteError ? '초대 정보를 불러오지 못했습니다. 이용권 화면을 다시 열어 주세요.'
+                    : inviteUserId ? '초대 링크를 불러오는 중입니다.'
+                    : referralCode ? '초대 링크로 회원가입하면 친구 추천이 기록됩니다.'
+                    : '내 초대 링크를 만들려면 로그인해 주세요.'}
+                </p>
+              )}
+              {!inviteUserId ? <button type="button" className="rounded-lg bg-amber-400 px-4 py-3 text-sm font-bold text-slate-950"
+                onClick={() => { setAuthMode('login'); setActiveTab('settings'); }}>로그인하고 초대하기</button> :
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={!ownInvite} onClick={() => void shareInviteMessage()}
+                  className="rounded-lg bg-amber-400 px-3 py-3 text-sm font-bold text-slate-950 disabled:opacity-50">
+                  카카오톡 등 공유
+                </button>
+                {ownInvite && <a className="rounded-lg bg-slate-800 px-3 py-3 text-sm font-semibold text-white"
+                  href={'sms:' + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(getInviteMessage())}>문자 초대</a>}
+                <button type="button" disabled={!ownInvite} onClick={() => void copyInviteMessage()}
+                  className="rounded-lg bg-slate-800 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50">
+                  초대 문구 복사
+                </button>
+              </div>}
+              {ownInvite && <details className="text-sm">
+                <summary className="cursor-pointer">무료 이용권 사용 내역 · {ownInvite.history.length}건</summary>
+                {ownInvite.history.map(item => <p key={item.workId + item.used} className="mt-2">
+                  {works.find(w => w.id === item.workId)?.title ?? '작품 정보 없음'} · {new Date(item.used).toLocaleDateString('ko-KR')} ~ {new Date(item.expires).toLocaleDateString('ko-KR')}
+                </p>)}
+              </details>}
+              {inviteStatus && <p role="status" className="text-xs text-slate-300">{inviteStatus}</p>}
+              {inviteStatus.startsWith('복사할 수 없습니다') && (
+                <textarea aria-label="초대 문구" readOnly value={getInviteMessage()}
+                  className="w-full rounded-lg bg-slate-950 p-3 text-xs text-slate-200" rows={5} />
+              )}
+            </section>
           <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-bold text-white">작품별 이용권</h2>
             {currentWork.id && <p className="text-sm font-semibold text-slate-200">{currentWork.title}</p>}
@@ -2516,14 +2561,9 @@ export default function WebtoonStudioPage() {
               </button>
             )}
             {paymentMessage && <p role="status" className="text-sm text-slate-200">{paymentMessage}</p>}
-            <div className="space-y-2 border-t border-slate-800 pt-4">
-              <p className="text-sm text-slate-200">{inviteTerms}</p>
-              <button type="button" onClick={() => {
-                setActiveTab('settings');
-                requestAnimationFrame(() => document.getElementById('friend-invite')?.scrollIntoView());
-              }} className="text-sm font-semibold text-amber-300">친구 초대 안내 및 공유</button>
-            </div>
           </section>
+          </>
+
         )}
 
         {/* ==================== 5. 커뮤니티 탭 ==================== */}
@@ -2616,6 +2656,7 @@ export default function WebtoonStudioPage() {
                 </form>
               </details>
             )}
+            {!currentUser && referralCode && <p className="text-sm">친구 초대로 가입합니다. {inviteTerms} {inviteNotice}</p>}
             {isAdminLoggedIn && <MemberPanel />}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
               <h2 className="font-bold">신고 관리</h2>
@@ -2636,38 +2677,7 @@ export default function WebtoonStudioPage() {
                   } }}>{({ hide: '숨김', restore: '복구', dismiss: '기각' })[state]}</button>)}
               </div>)}
             </section>}
-            <section id="friend-invite" className="scroll-mt-20 space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <h2 className="text-base font-bold text-white">친구 초대</h2>
-              <p className="text-sm text-slate-200">{inviteTerms}</p>
-              <p className="text-xs text-amber-300">{inviteNotice}</p>
-              {ownInvite ? (
-                <p className="text-xs text-slate-300">
-                  초대 가입 {ownInvite.signups}명 · 첫 결제 {ownInvite.paid}명 · 받은 보상 {ownInvite.rewards}개
-                </p>
-              ) : (
-                <p role="status" className="text-xs text-slate-300">
-                  {inviteError ? '초대 정보를 불러오지 못했습니다. 설정 화면을 다시 열어 주세요.'
-                    : inviteUserId ? '초대 링크를 불러오는 중입니다.'
-                    : referralCode ? '이 화면에서 회원가입하면 친구 추천이 기록됩니다.'
-                    : '내 초대 링크를 만들려면 로그인해 주세요.'}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={!ownInvite} onClick={() => void shareInviteMessage()}
-                  className="rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50">
-                  카카오톡·문자 공유
-                </button>
-                <button type="button" disabled={!ownInvite} onClick={() => void copyInviteMessage()}
-                  className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-                  초대 문구 복사
-                </button>
-              </div>
-              {inviteStatus && <p role="status" className="text-xs text-slate-300">{inviteStatus}</p>}
-              {inviteStatus.startsWith('복사할 수 없습니다') && (
-                <textarea aria-label="초대 문구" readOnly value={getInviteMessage()}
-                  className="w-full rounded-lg bg-slate-950 p-3 text-xs text-slate-200" rows={5} />
-              )}
-            </section>
+
 
             {/* (A) 회원 / 작가 계정 관리 (관리자 관련 문구 및 폼은 일반 화면에 노출하지 않음) */}
             <div className={isLoggedIn
