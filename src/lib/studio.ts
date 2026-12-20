@@ -24,6 +24,8 @@ async function install(){
  sql`ALTER TABLE studio_info ADD COLUMN IF NOT EXISTS promos boolean default false`,
  sql`CREATE TABLE IF NOT EXISTS studio_bonus(reader text, work text, kind text,expires timestamptz,primary key(reader,kind))`,
  sql`CREATE TABLE IF NOT EXISTS studio_days(reader text, day date default (now() at time zone 'Asia/Seoul')::date, primary key(reader,day))`,
+ sql`CREATE TABLE IF NOT EXISTS studio_contacts(id bigserial primary key,member text,topic text,message text,created timestamptz default now(),handled boolean default false)`,
+ sql`CREATE TABLE IF NOT EXISTS studio_paid_out(payment text primary key,amount int,recorded timestamptz default now())`,
  sql`CREATE TABLE IF NOT EXISTS studio_ads(id bigserial primary key, message text,link text,starts timestamptz,ends timestamptz)`,
  sql`CREATE TABLE IF NOT EXISTS studio_reviews(work text, reader text, stars int, review text, added timestamptz default now(), primary key(work,reader))`,
  sql`CREATE TABLE IF NOT EXISTS studio_pass(reader text, work text, ep int, granted timestamptz default now(), primary key(reader,work,ep))`,

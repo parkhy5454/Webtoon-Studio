@@ -51,7 +51,14 @@ export async function GET(req:NextRequest){
  WHERE ${all} OR w.author_id=${user?.id??null} ORDER BY w.created_at DESC`;
  const versions=await sql`SELECT v.id,v.work,v.saved FROM studio_versions v JOIN webtoon_creator_works w ON w.id=v.work WHERE w.author_id=${user?.id??null} ORDER BY v.id DESC`;
  const daily=await sql`SELECT day,work,ep,count(*) views,round(avg(furthest),1) progress FROM studio_hits h JOIN webtoon_creator_works w ON w.id=h.work WHERE (${all} OR w.author_id=${user?.id??null}) GROUP BY day,work,ep ORDER BY day DESC LIMIT 500`;
- if(!all)return reply({works,versions,daily});
+ const income=await sql`SELECT work_id, to_char(paid_at at time zone 'Asia/Seoul','YYYY-MM') period,
+ sum(amount-refunded) net, sum(fees) fees,count(*) FILTER(WHERE fees IS NULL) pending,
+ sum(round(greatest(amount-refunded-fees,0)*creator_rate/100.0)) FILTER(WHERE fees IS NOT NULL) earned,
+ coalesce(sum(payout.paid_amount),0) settled
+ FROM (SELECT o.id payment_id,o.amount,o.work_id,o.fees,o.refunded,o.paid_at,o.creator_rate FROM webtoon_payment_orders o JOIN webtoon_creator_works w ON o.work_id=w.id WHERE o.paid_at IS NOT NULL AND (${all} OR w.author_id=${user?.id??null})) receipt
+ LEFT JOIN LATERAL (SELECT amount AS paid_amount FROM studio_paid_out WHERE payment=receipt.payment_id) payout ON true
+ GROUP BY work_id,period ORDER BY period DESC`;
+ if(!all)return reply({works,versions,daily,income});
  const [totals]=await sql`SELECT count(*) members,count(*) FILTER(WHERE role='creator') authors,count(*) FILTER(WHERE (created_at at time zone 'Asia/Seoul')::date=(now() at time zone 'Asia/Seoul')::date) today FROM webtoon_users`;
  await ensureReferralAccessSchema();
  const [metrics]=await sql`SELECT (SELECT count(*) FROM webtoon_referrals) invited,(SELECT count(*) FROM webtoon_referrals WHERE first_payment_id IS NOT NULL) converted,
@@ -60,8 +67,11 @@ export async function GET(req:NextRequest){
  (SELECT count(distinct user_id) FROM webtoon_payment_orders WHERE status IN ('PAID','PARTIAL_CANCELLED') AND expires_at>now() AND product IN ('pass','gift')) paying`;
  const recentReviews=await sql`SELECT work,reader,review FROM studio_reviews ORDER BY added DESC LIMIT 100`;
  const log=await sql`SELECT * FROM studio_log ORDER BY id DESC LIMIT 50`;
- const orders=await sql`SELECT id,work_id,status,amount,refunded,fees,paid_at FROM webtoon_payment_orders WHERE paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 100`;
- return reply({works,versions,daily,totals:{...totals,...metrics},recentReviews,log,orders});
+ const contacts=await sql`SELECT c.id,c.topic,c.message,u.email FROM studio_contacts c JOIN webtoon_users u ON u.id=c.member WHERE NOT c.handled ORDER BY c.id DESC LIMIT 100`;
+ const orders=await sql`SELECT id,work_id,status,amount,refunded,fees,paid_at,product,
+ (SELECT amount FROM studio_paid_out WHERE payment=webtoon_payment_orders.id) settled,
+ CASE WHEN fees IS NOT NULL THEN round(greatest(amount-refunded-fees,0)*creator_rate/100.0) END due FROM webtoon_payment_orders WHERE paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 100`;
+ return reply({works,versions,daily,totals:{...totals,...metrics},recentReviews,log,orders,income,contacts});
 }
 export async function POST(req:NextRequest){
  if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return deny();
@@ -85,6 +95,18 @@ export async function POST(req:NextRequest){
  await sql.transaction([sql`DELETE FROM studio_reviews WHERE work=${work} AND reader=${String(b.reader)}`,sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},'리뷰 삭제',${work})`]);return reply({ok:true});
  }
  const audit=sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},${action},${work})`;
+ if(user&&action==='contact'&&message&&['판권·영상화','기업 웹툰','광고 제휴'].includes(b.topic)){
+ const [sent]=await sql`INSERT INTO studio_contacts(member,topic,message) SELECT ${actor},${b.topic},${message} WHERE NOT EXISTS(SELECT 1 FROM studio_contacts WHERE member=${actor} AND created>now()-interval '1 minute') RETURNING id`;
+ return sent?reply({ok:true}):reply({error:'1분 후 다시 문의해 주세요.'},429);
+ }
+ if(admin&&action==='handled'){
+ await sql.transaction([sql`UPDATE studio_contacts SET handled=true WHERE id=${work}::bigint`,audit]);return reply({ok:true});
+ }
+ if(admin&&action==='settled'){
+ const [saved]=await sql.transaction([sql`INSERT INTO studio_paid_out(payment,amount)
+ SELECT id,round(greatest(amount-refunded-fees,0)*creator_rate/100.0) FROM webtoon_payment_orders WHERE id=${work} AND fees IS NOT NULL AND status IN ('PAID','PARTIAL_CANCELLED') AND round(greatest(amount-refunded-fees,0)*creator_rate/100.0)=${Number(b.due)} AND ${Number(b.due)}>0 ON CONFLICT DO NOTHING RETURNING payment`,audit]);
+ return saved.length?reply({ok:true}):reply({error:'정산 금액 또는 처리 상태를 다시 확인하세요.'},409);
+ }
  if(user&&action==='checkin'){
  await sql`INSERT INTO studio_days(reader) VALUES(${actor}) ON CONFLICT DO NOTHING`;return reply({ok:true});
  }

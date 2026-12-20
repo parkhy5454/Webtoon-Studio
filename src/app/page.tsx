@@ -1,6 +1,6 @@
 'use client';
 import {Batch,upload as uploadCover} from './Batch';
-import {Bonus,EmailCheck,Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
+import {Contact,Bonus,EmailCheck,Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
 
 import MemberPanel from './MemberPanel';
 import React, { useState, useEffect, useRef } from 'react';
@@ -1864,7 +1864,7 @@ export default function WebtoonStudioPage() {
               <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-snug mb-3">
                 이야기를 그린 순간,
                 <br />
-                <span className="text-amber-400">웹툰스튜디오스</span>에서 연재가 시작됩니다
+                <span className="text-amber-400">웹툰스튜디오</span>에서 연재가 시작됩니다
               </h1>
 
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed mb-6 max-w-2xl">
@@ -1921,7 +1921,7 @@ export default function WebtoonStudioPage() {
                 </div>
                 <h2 className="text-sm sm:text-base font-bold text-white">작가 {terms.share}% · 플랫폼 {100-terms.share}% 정산</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  작품별 이용권 결제액에서 환불액과 카드·PG 수수료를 뺀 뒤 작가 70%, 플랫폼 30%로 배분합니다.
+                  작품별 이용권 결제액에서 환불액과 카드·PG 수수료를 뺀 뒤 작가 {terms.share}%, 플랫폼 {100-terms.share}%로 배분합니다.
                 </p>
               </div>
             </div>
@@ -2660,6 +2660,7 @@ export default function WebtoonStudioPage() {
         {/* ==================== 6. 설정 탭 (일반 독자 · 작가 회원가입/로그인 & 작가 스튜디오) ==================== */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
+            {libraryUserId&&<Contact/>}
             {libraryUserId&&<EmailCheck key={libraryUserId}/>}
             {isAdminLoggedIn && <><StudioConsole admin/><details><summary className="font-bold cursor-pointer">회원 관리</summary><MemberPanel/></details></>}
             {isAdminLoggedIn && <section className="space-y-2 rounded-xl border border-slate-800 p-4">
@@ -3613,7 +3614,7 @@ export default function WebtoonStudioPage() {
               >
                 <span>서비스명</span>
                 <span className="text-slate-200 font-medium">
-                  웹툰스튜디오스 (Webtoon Studios 오픈 연재 플랫폼)
+                  웹툰스튜디오 (Webtoon Studios 오픈 연재 플랫폼)
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-800/80">

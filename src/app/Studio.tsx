@@ -2,10 +2,10 @@
 import {useState,useEffect} from 'react';
 type Work={freeCount?:number;id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
 type Info={promos:boolean;work:string;featured:boolean;waiting:boolean;credits:string;note:string};
-type Report={recentReviews?:{work:string;reader:string;review:string}[];works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
+type Report={income:{work_id:string;period:string;net:string;pending:string;earned:string|null;settled:string}[];contacts?:{id:string;topic:string;message:string;email:string}[];recentReviews?:{work:string;reader:string;review:string}[];works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
 daily:{work:string;ep:number;day:string;views:string;progress:string}[];
 versions:{id:string;work:string;saved:string}[];
-totals?:{members:string;authors:string;today:string;readers:string;invited:string;converted:string;rewards:string;paying:string};orders?:{id:string;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
+totals?:{members:string;authors:string;today:string;readers:string;invited:string;converted:string;rewards:string;paying:string};orders?:{id:string;product:string;settled:number|null;due:string|null;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
 log?:{id:string;action:string;target:string;at_time:string}[]};
 const btn="rounded-lg border border-slate-400 px-3 py-2 text-sm font-semibold";
 const box="space-y-3 py-4 border-b border-slate-600";
@@ -90,11 +90,16 @@ export function Console({admin=false}:{admin?:boolean}){
  <input name="message" className={field} defaultValue={info?.note} maxLength={500} placeholder="연재 요일, 휴재 및 복귀 안내"/>
  <label className="block"><input name="wait" type="checkbox" defaultChecked={info?.waiting}/> 기다리면 무료 참여 (24시간 1편 · 정산 제외)</label><label className="block"><input name="promos" type="checkbox" defaultChecked={info?.promos}/> 신규 가입·7일 출석 보상 참여 (7일 무료 · 정산 제외)</label><button className={btn}>참여 및 정보 저장</button></form>}
  {!admin&&<details><summary>작품 전체 수정 이력 · 최근 20개</summary>{data.versions.filter(v=>v.work===w.id).map(v=><button key={v.id} className={btn} onClick={()=>confirm('모든 회차와 작품 정보를 해당 시점으로 되돌릴까요?')&&act('version',w.id,{version:v.id})}>{new Date(v.saved).toLocaleString('ko-KR')} 복원</button>)}</details>}
+ <h4>월별 정산 · 수수료 확정분 기준</h4>
+ {data.income.filter(m=>m.work_id===w.id).map(m=><div key={m.period}><p>{m.period} · 매출 {Number(m.net).toLocaleString()}원 · 작가 몫 {Number(m.earned).toLocaleString()}원 · 수수료 대기 {m.pending}건 · 지급 기록 {Number(m.settled).toLocaleString()}원</p>
+ <progress aria-label="월별 작가 수익" className="w-full" value={Number(m.earned)} max={Math.max(1,...data.income.filter(r=>r.work_id===w.id).map(r=>Number(r.earned)))}/></div>)}
  {data.daily.filter(d=>d.work===w.id).slice(0,30).map(d=><p key={d.day+d.ep}>{String(d.day).slice(0,10)} · {d.ep}화 · {d.views}회 · 평균 도달 {d.progress}컷</p>)}
  </details>})}
  {data.recentReviews&&<details><summary>최근 리뷰 관리</summary>{data.recentReviews.map(r=><div key={r.work+r.reader} className={box}>{data.works.find(w=>w.id===r.work)?.title} · {r.review} <button className={btn} onClick={()=>confirm('리뷰를 삭제할까요?')&&act('removeReview',r.work,{reader:r.reader})}>삭제</button></div>)}</details>}
- {data.orders&&<details><summary>최근 결제·환불 내역</summary>{data.orders.map(o=><p className="break-all" key={o.id}>{o.id} · {o.status} · 결제 {o.amount}원 · 환불 {o.refunded}원 · 수수료 {o.fees??'미확정'}</p>)}</details>}
+ {data.contacts&&<details><summary>제휴 문의 {data.contacts.length}건</summary>{data.contacts.map(c=><p className="break-all" key={c.id}>{c.topic} · {c.email} · {c.message} <button className={btn} onClick={()=>act('handled',c.id)}>처리 완료</button></p>)}</details>}
+ {data.orders&&<details><summary>최근 결제·환불 내역</summary>{data.orders.map(o=><p className="break-all" key={o.id}>{data.works.find(w=>w.id===o.work_id)?.title} · {o.product} · {o.id} · {o.status} · 결제 {o.amount}원 · 환불 {o.refunded}원 · 수수료 {o.fees??'미확정'} {o.settled!=null?'지급 기록 '+o.settled+'원':Number(o.due)>0&&<button className={btn} onClick={()=>confirm('작가에게 '+o.due+'원을 이미 지급했나요? 지급 사실만 기록하며 송금되지 않습니다.')&&act('settled',o.id,{due:o.due})}>지급 완료 기록</button>}</p>)}</details>}
  {data.log&&<details><summary>최근 운영 기록</summary>{data.log.map(l=><p key={l.id}>{new Date(l.at_time).toLocaleString('ko-KR')} · {l.action} · {l.target}</p>)}</details>}
+ <button className={btn} onClick={()=>{const link=document.createElement('a');link.download='월별정산.csv';link.href=URL.createObjectURL(new Blob(['\uFEFF월,작품,매출,작가몫,수수료대기건수,지급기록\r\n'+data.income.map(m=>[m.period,'"작품 · '+String(data.works.find(w=>w.id===m.work_id)?.title).replace(/"/g,'""')+'"',m.net,m.earned??0,m.pending,m.settled].join(',')).join('\r\n')],{type:'text/csv'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}}>월별 정산 CSV</button>
  <button className={btn} onClick={()=>window.print()}>인쇄 / PDF 저장</button>
  <button className={btn} onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF작품,조회,독자,유료,매출\r\n'+data.works.map(w=>['"작품 · '+w.title.replace(/"/g,'""')+'"',w.views,w.readers,w.subscribers,w.sales].join(',')).join('\r\n')],{type:'text/csv'}));a.download='작품통계.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}}>통계 CSV</button>
  </section>
@@ -121,4 +126,12 @@ export function Bonus({works}:{works:Work[]}){
  <form key={kind} onSubmit={e=>{e.preventDefault();const id=String(new FormData(e.currentTarget).get('work'));if(confirm('선택 작품에 7일 이용권을 사용하시겠습니까?'))void send('bonus',id,{kind}).then(()=>location.assign('/?work='+encodeURIComponent(id)+'&episode=1')).catch(e=>set(String(e)))}}>
  <select name="work" className={field}>{eligible.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select><button className={btn}>{kind==='welcome'?'가입':'출석'} 혜택 사용</button></form>)}
  {data.history.map(x=><p key={x.kind}>{works.find(w=>w.id===x.work)?.title} · {new Date(x.expires).toLocaleString('ko-KR')} 만료</p>)}<p role="status">{msg}</p></section>
+}
+export function Contact(){
+ const [msg,set]=useState('');
+ return <details><summary className="cursor-pointer">판권 · 기업 웹툰 · 광고 문의</summary>
+ <form className={box} onSubmit={async e=>{e.preventDefault();const form=e.currentTarget,d=new FormData(form);try{await send('contact','',{topic:d.get('topic'),message:d.get('message')});form.reset();set('문의가 접수되었습니다.')}catch(e){set(String(e))}}}>
+ <select name="topic" className={field}><option>판권·영상화</option><option>기업 웹툰</option><option>광고 제휴</option></select>
+ <textarea name="message" className={field} maxLength={500} required placeholder="작품명과 문의 내용을 입력하세요. 가입 이메일이 운영자에게 표시됩니다."/>
+ <button className={btn}>문의 등록</button><p role="status">{msg}</p></form></details>
 }
