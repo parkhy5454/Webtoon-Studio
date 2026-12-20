@@ -1260,10 +1260,45 @@ export default function WebtoonStudioPage() {
     ]);
   };
 
+  const deleteSavedEpisode = async () => {
+    const work = uploadWork;
+    const num = editingEpisodeNum;
+    if (!work || num === null || episodeSaveLock.current || isUploadingCutFiles) return;
+    if (!window.confirm(`《${work.title}》 제${num}화를 작품관과 내 작품에서 삭제할까요? 공개된 내용도 삭제되며 되돌릴 수 없습니다.`)) return;
+    episodeSaveLock.current = true;
+    setIsSavingEpisode(true);
+    try {
+      const response = await fetch('/api/creator/works', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: work.id, deleteEpisode: num }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.deleted !== num) {
+        showToast(result.error || '회차를 삭제하지 못했습니다.');
+        return;
+      }
+      setWorks(items => items.map(item => item.id === work.id
+        ? { ...item, episodes: item.episodes.filter(ep => ep.num !== num) }
+        : item));
+      if (selectedWorkId === work.id && selectedEpisodeNum === num) {
+        const remaining = orderEpisodes(work.episodes.filter(ep => ep.num !== num));
+        setSelectedEpisodeNum(remaining[remaining.length - 1]?.num ?? 1);
+      }
+      resetEpisodeEditor(work.id);
+      showToast(`《${work.title}》 제${num}화를 삭제했습니다.`);
+    } catch {
+      showToast('삭제 결과를 확인하지 못했습니다. 회차 목록을 새로고침해 주세요.');
+    } finally {
+      episodeSaveLock.current = false;
+      setIsSavingEpisode(false);
+    }
+  };
+
   const handleClearAllCuts = () => {
     if (isUploadingCutFiles || isSavingEpisode || isCheckingCutImages) return;
     const confirmed = window.confirm(
-      '편집 중인 모든 컷을 삭제할까요? 공개된 회차는 수정 저장 전까지 유지됩니다. 새 이미지를 올린 후 저장해 주세요.'
+      '이미지 교체를 위해 편집 중인 컷을 모두 비울까요? 회차 자체를 삭제하려면 회차 삭제 버튼을 이용하세요.'
     );
     if (!confirmed) return;
     setExpandedCut(null);
@@ -3150,6 +3185,10 @@ export default function WebtoonStudioPage() {
                                       disabled={isDownloadingEpisode}
                                       className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-white disabled:opacity-50">
                                       {isDownloadingEpisode ? zipProgress : '저장된 회차 ZIP 다운로드'}
+                                    </button>
+                                    <button type="button" onClick={() => void deleteSavedEpisode()}
+                                      className="ml-2 rounded-lg border border-rose-500/50 px-3 py-2 text-sm font-bold text-rose-300">
+                                      제{editingEpisodeNum}화 삭제
                                     </button>
                                     {episodeDownloadError && <p role="alert" className="text-xs text-rose-300">{episodeDownloadError}</p>}
                                   </div>
