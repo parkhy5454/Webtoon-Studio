@@ -1,0 +1,2 @@
+# Install on backup host after configuring its private environment.
+15 3 * * * /bin/bash -c 'set -a; source /etc/webtoon-backup.env && /bin/bash /opt/webtoon/scripts/backup.sh'

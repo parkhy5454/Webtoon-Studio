@@ -1,11 +1,11 @@
 'use client';
 import {useState,useEffect} from 'react';
 type Work={freeCount?:number;id:string;title:string;authorName:string;authorId:string;genre:string;episodes:{num:number}[]};
-type Info={work:string;featured:boolean;waiting:boolean;credits:string;note:string};
+type Info={promos:boolean;work:string;featured:boolean;waiting:boolean;credits:string;note:string};
 type Report={works:{id:string;title:string;author:string;episodes:number;deleted:boolean;hidden:boolean;views:string;readers:string;subscribers:string;sales:string}[];
 daily:{work:string;ep:number;day:string;views:string;progress:string}[];
 versions:{id:string;work:string;saved:string}[];
-totals?:{members:string;authors:string;today:string};orders?:{id:string;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
+totals?:{members:string;authors:string;today:string;readers:string;invited:string;converted:string;rewards:string;paying:string};orders?:{id:string;status:string;amount:number;refunded:number;fees:number|null;work_id:string}[];
 log?:{id:string;action:string;target:string;at_time:string}[]};
 const btn="rounded-lg border border-slate-400 px-3 py-2 text-sm font-semibold";
 const box="space-y-3 py-4 border-b border-slate-600";
@@ -24,11 +24,12 @@ function useData<T>(url:string){
 }
 export function Discover({works,favorites,open}:{works:Work[];favorites:string[];open:(id:string)=>void}){
  const [days,set]=useState(7);
- const {data}=useData<{news:string;ranking:{work:string;views:number}[];info:Info[]}>('public&days='+days);
+ const {data}=useData<{ad?:{link:string;message:string};news:string;ranking:{work:string;views:number}[];info:Info[]}>('public&days='+days);
  if(!data)return null;
  const genres=works.filter(w=>favorites.includes(w.id)).flatMap(w=>w.genre.split(/[,/]/).map(v=>v.trim()));
  const picks=works.filter(w=>w.episodes.length&&!favorites.includes(w.id)&&w.genre.split(/[,/]/).some(g=>genres.includes(g.trim()))).slice(0,5);
  return <section className={box}>
+ {data.ad&&<a className="block text-sm underline" href={data.ad.link} target="_blank" rel="noopener noreferrer sponsored">광고 · {data.ad.message}</a>}
  {data.news&&<p className="font-bold text-amber-300">공지 · {data.news}</p>}
  {works.filter(w=>data.info.some(i=>i.featured&&i.work===w.id)).map(w=><button className={btn} key={w.id} onClick={()=>open(w.id)}>추천작 · {w.title}</button>)}
  {picks.length>0&&<div className="flex flex-wrap gap-2"><strong className="w-full">내가 좋아하는 장르</strong>{picks.map(w=><button className={btn} key={w.id} onClick={()=>open(w.id)}>{w.title}</button>)}</div>}
@@ -68,6 +69,11 @@ export function Console({admin=false}:{admin?:boolean}){
  return <section className={box}>
  <h2 className="font-bold text-lg">{admin?'운영 대시보드':'작품 통계 · 연재 설정 · 복구'}</h2>
  {total&&<><p>회원 {total.members}명 · 오늘 가입 {total.today}명 · 작가 {total.authors}명</p>
+ <p>오늘 열람 {total.readers}명 · 유료 결제 회원 {total.paying}명</p>
+ <p>초대 가입 {total.invited}명 · 첫 결제 {total.converted}명 · 발급 {total.rewards}장</p>
+ <details><summary>홍보 배너 예약</summary><form className={box} onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void act('ad','',{message:d.get('message'),link:d.get('link'),start:new Date(String(d.get('start'))).toISOString(),end:new Date(String(d.get('end'))).toISOString()})}}>
+ <input className={field} name="message" placeholder="광고 문구" required/><input name="link" className={field} type="url" required placeholder="https://"/>
+ 시작<input type="datetime-local" name="start" required className={field}/>종료<input type="datetime-local" name="end" required className={field}/><button className={btn}>예약</button></form></details>
  {meta?.policy&&<details><summary>운영 정책 변경</summary><form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);if(confirm('무료 범위는 즉시, 가격과 정산율은 새 주문부터 적용할까요?'))void act('policy','',{price:Number(d.get('price')),share:Number(d.get('share')),free:Number(d.get('free'))})}}>
  <label>30일 이용권 가격<input required className={field} name="price" type="number" defaultValue={meta.policy.price}/></label>
  <label>무료 공개 회차<input required className={field} name="free" type="number" defaultValue={meta.policy.free}/></label>
@@ -79,10 +85,10 @@ export function Console({admin=false}:{admin?:boolean}){
  <p role="status">{msg}</p>
  {data.works.map(w=>{const info=meta?.info.find(i=>i.work===w.id);return <details className={box} key={w.id}><summary className="cursor-pointer font-bold">{w.deleted?'휴지통 · ':w.hidden?'비공개 · ':''}{w.title} · {w.author}</summary>
  <p>조회 {w.views}회 · 독자 {w.readers}명 · 유료 {w.subscribers}명 · {Number(w.sales).toLocaleString()}원</p>
- {w.hidden?((w.deleted&&!admin)||(!w.deleted&&admin))&&<button className={btn} onClick={()=>confirm('작품을 복구할까요?')&&act('restore',w.id)}>복구</button>:admin?<div className="flex gap-2"><button className={btn} onClick={()=>act('feature',w.id)}>{info?.featured?'추천 해제':'홈 추천'}</button><button className={btn} onClick={()=>confirm('작품을 비공개로 변경할까요?')&&act('hide',w.id)}>비공개</button></div>:meta&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void act('profile',w.id,{credits:d.get('credits'),message:d.get('message'),waiting:d.has('wait')})}}>
+ {w.hidden?((w.deleted&&!admin)||(!w.deleted&&admin))&&<button className={btn} onClick={()=>confirm('작품을 복구할까요?')&&act('restore',w.id)}>복구</button>:admin?<div className="flex gap-2"><button className={btn} onClick={()=>act('feature',w.id)}>{info?.featured?'추천 해제':'홈 추천'}</button><button className={btn} onClick={()=>confirm('작품을 비공개로 변경할까요?')&&act('hide',w.id)}>비공개</button></div>:meta&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void act('profile',w.id,{credits:d.get('credits'),message:d.get('message'),waiting:d.has('wait'),promos:d.has('promos')})}}>
  <input name="credits" className={field} defaultValue={info?.credits} maxLength={200} placeholder="원작 · 글 · 그림 · 저작권 정보"/>
  <input name="message" className={field} defaultValue={info?.note} maxLength={500} placeholder="연재 요일, 휴재 및 복귀 안내"/>
- <label className="block"><input name="wait" type="checkbox" defaultChecked={info?.waiting}/> 기다리면 무료 참여 (24시간 1편 · 정산 제외)</label><button className={btn}>참여 및 정보 저장</button></form>}
+ <label className="block"><input name="wait" type="checkbox" defaultChecked={info?.waiting}/> 기다리면 무료 참여 (24시간 1편 · 정산 제외)</label><label className="block"><input name="promos" type="checkbox" defaultChecked={info?.promos}/> 신규 가입·7일 출석 보상 참여 (7일 무료 · 정산 제외)</label><button className={btn}>참여 및 정보 저장</button></form>}
  {!admin&&<details><summary>작품 전체 수정 이력 · 최근 20개</summary>{data.versions.filter(v=>v.work===w.id).map(v=><button key={v.id} className={btn} onClick={()=>confirm('모든 회차와 작품 정보를 해당 시점으로 되돌릴까요?')&&act('version',w.id,{version:v.id})}>{new Date(v.saved).toLocaleString('ko-KR')} 복원</button>)}</details>}
  {data.daily.filter(d=>d.work===w.id).slice(0,30).map(d=><p key={d.day+d.ep}>{String(d.day).slice(0,10)} · {d.ep}화 · {d.views}회 · 평균 도달 {d.progress}컷</p>)}
  </details>})}
@@ -100,4 +106,18 @@ export function EmailCheck(){
  async function check(code:string){try{await send('email','',{code});if(code)reload();else set('인증번호를 발송했습니다.')}catch(e){set(String(e))}}
  return <details><summary className="cursor-pointer font-bold">이메일 인증</summary><button className={btn} onClick={()=>check('')}>인증번호 받기</button>
  <form onSubmit={e=>{e.preventDefault();void check(String(new FormData(e.currentTarget).get('code')))}}><input name="code" className={field} required inputMode="numeric" pattern="[0-9]{6}" placeholder="인증번호 6자리"/><button className={btn}>인증하기</button></form><p role="status">{msg}</p></details>
+}
+export function Bonus({works}:{works:Work[]}){
+ const {data,reload}=useData<{summary:{days:number;checked:boolean;verified:boolean;fresh:boolean};history:{kind:string;work:string;expires:string}[]}>('bonus');
+ const {data:meta}=useData<{info:Info[]}>('public');
+ const [msg,set]=useState('');
+ if(!data||!meta)return null;
+ const eligible=works.filter(w=>meta.info.some(i=>i.work===w.id&&i.promos));
+ return <section className={box}><h2 className="font-bold">7일 출석 · 최근 일주일 {data.summary.days}일</h2>
+ <button className={btn} disabled={data.summary.checked} onClick={()=>send('checkin','').then(reload).catch(e=>set(String(e)))}>{data.summary.checked?'오늘 출석 완료':'오늘 출석하기'}</button>
+ <p>가입 후 7일 이내 또는 7일 연속 출석하면 참여작 1편을 7일간 무료로 볼 수 있어요. 각 혜택은 계정당 1회입니다.</p>
+ {!eligible.length?<p>현재 참여 작품이 없습니다.</p>:!data.summary.verified?<p>설정에서 이메일 인증 후 신청하세요.</p>:['welcome','attendance'].map(kind=>data.history.some(x=>x.kind===kind)||(kind==='welcome'?!data.summary.fresh:Number(data.summary.days)<7)?null:
+ <form key={kind} onSubmit={e=>{e.preventDefault();const id=String(new FormData(e.currentTarget).get('work'));if(confirm('선택 작품에 7일 이용권을 사용하시겠습니까?'))void send('bonus',id,{kind}).then(()=>location.assign('/?work='+encodeURIComponent(id)+'&episode=1')).catch(e=>set(String(e)))}}>
+ <select name="work" className={field}>{eligible.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select><button className={btn}>{kind==='welcome'?'가입':'출석'} 혜택 사용</button></form>)}
+ {data.history.map(x=><p key={x.kind}>{works.find(w=>w.id===x.work)?.title} · {new Date(x.expires).toLocaleString('ko-KR')} 만료</p>)}<p role="status">{msg}</p></section>
 }

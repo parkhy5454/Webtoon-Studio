@@ -41,6 +41,7 @@ export async function getReferralWorks(userId: string) {
     JOIN webtoon_payment_orders payment ON payment.id = referral.first_payment_id
     WHERE redemption.recipient_id = ${userId}
       AND redemption.expires_at > NOW() AND payment.status IN ('PAID', 'PARTIAL_CANCELLED')
+    UNION SELECT work AS work_id FROM studio_bonus WHERE reader=${userId} AND expires>now()
   `;
   return rows.map((row) => String(row.work_id));
 }

@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     if(!['pass','collection','episode','support','gift'].includes(product)||!Number.isSafeInteger(ep)||ep>2147483647||(product==='episode'&&ep<=terms.free))return NextResponse.json({error:'상품을 확인하세요.'},{status:400});
     const price=product==='episode'?200:product==='collection'?9900:product==='support'?1000:terms.price;
     if((product==='pass'||product==='gift')&&body.price!==price)return NextResponse.json({error:'가격이 바뀌었습니다. 새로고침하세요.'},{status:409});
-    if (['pass','episode'].includes(product)&&(await getReferralWorks(user.id)).includes(workId)) {
+    if (['pass','episode','collection'].includes(product)&&(await getReferralWorks(user.id)).includes(workId)) {
       return NextResponse.json({ error: '이미 무료 이용권을 사용 중인 작품입니다.' }, { status: 409 });
     }
     await ensurePaymentSchema();
@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
       if(!target)return NextResponse.json({error:'선물 받을 회원을 확인하세요.'},{status:400});
       recipient=target.id;
     }
+    if(product==='gift'&&(await getReferralWorks(recipient)).includes(workId))return NextResponse.json({error:'현재 선물할 수 없습니다.'},{status:409});
     const [work] = await sql`
       SELECT id, LEFT(payload->>'title', 70) AS title FROM webtoon_creator_works
       WHERE id = ${workId} AND author_id <> ${user.id}

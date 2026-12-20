@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
           AND NOT EXISTS (SELECT 1 FROM webtoon_referral_redemptions active
             WHERE active.work_id = program.work_id AND active.recipient_id = reward.recipient_id AND active.expires_at > NOW())
           AND NOT EXISTS (SELECT 1 FROM webtoon_payment_orders active
-            WHERE active.work_id = program.work_id AND active.user_id = reward.recipient_id
+            WHERE active.work_id = program.work_id AND COALESCE(active.beneficiary,active.user_id) = reward.recipient_id AND active.product IN ('gift','collection','pass')
             AND active.status IN ('PAID', 'PARTIAL_CANCELLED') AND active.expires_at > NOW())
           AND program.monthly_limit > (SELECT count(*) FROM webtoon_referral_redemptions monthly
             WHERE monthly.work_id = program.work_id

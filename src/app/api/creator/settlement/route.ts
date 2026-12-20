@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       SELECT work.id AS "workId",
         COALESCE((SELECT program.monthly_limit FROM webtoon_referral_programs program WHERE program.work_id = work.id), 0) AS "referralLimit",
         (SELECT count(*)::int FROM webtoon_referral_redemptions used WHERE used.work_id = work.id AND used.redeemed_at >= month.start_at) AS "referralUses",
-        (SELECT count(DISTINCT receipt.user_id)::int FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id
+        (SELECT count(DISTINCT COALESCE(receipt.beneficiary,receipt.user_id))::int FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id
           AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.product IN ('pass','gift') AND receipt.expires_at > NOW()) AS "paidReaders",
         (SELECT count(*)::int FROM webtoon_payment_orders receipt WHERE receipt.work_id = work.id AND receipt.paid_at >= month.start_at
           AND receipt.status IN ('PAID', 'PARTIAL_CANCELLED') AND receipt.fees IS NULL) AS "pendingFees",

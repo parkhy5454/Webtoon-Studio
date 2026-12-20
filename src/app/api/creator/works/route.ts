@@ -120,6 +120,7 @@ export async function PATCH(request: NextRequest) {
       if (!Number.isSafeInteger(num) || num < 1 || num > 2147483647) {
         return NextResponse.json({ error: '회차 번호를 확인해 주세요.' }, { status: 400 });
       }
+      await ensureReferralAccessSchema();
       const [deleted] = await getSql()`
         UPDATE webtoon_creator_works AS w
         SET payload = jsonb_set(w.payload, '{episodes}', (
@@ -128,6 +129,7 @@ export async function PATCH(request: NextRequest) {
           WHERE ep->'num' IS DISTINCT FROM to_jsonb(${num}::int)
         )), updated_at = NOW()
         WHERE w.id = ${body.id} AND w.author_id = ${user.id}
+          AND NOT EXISTS(SELECT 1 FROM webtoon_payment_orders o WHERE o.work_id=w.id AND o.status IN ('PAID','PARTIAL_CANCELLED') AND o.expires_at>now() AND (o.product='collection' OR (o.product='episode' AND o.episode_number=${num})))
           AND w.payload->'episodes' @> jsonb_build_array(jsonb_build_object('num', ${num}::int))
         RETURNING w.id
       `;
@@ -207,8 +209,9 @@ export async function DELETE(request: NextRequest) {
       INSERT INTO webtoon_hidden_works (work_id, deleted_by_author)
       SELECT w.id, TRUE FROM webtoon_creator_works w
       WHERE w.id = ${id} AND w.author_id = ${user.id}
+        AND NOT EXISTS (SELECT 1 FROM studio_bonus WHERE work=w.id AND expires>now())
         AND NOT EXISTS (
-          SELECT 1 FROM webtoon_payment_orders p WHERE p.work_id = w.id
+          SELECT 1 FROM webtoon_payment_orders p WHERE p.work_id = w.id AND p.product<>'support'
             AND ((p.status IN ('PAID', 'PARTIAL_CANCELLED') AND p.expires_at > NOW())
               OR (p.status = 'PENDING' AND p.created_at > NOW() - INTERVAL '30 minutes'))
         )

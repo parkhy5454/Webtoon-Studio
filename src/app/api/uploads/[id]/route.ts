@@ -16,7 +16,7 @@ export async function GET(
   if (!hasDatabaseUrl()) return new NextResponse('Not found', { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
   try {
     const { id } = await context.params;
-    await ensureAuthSchema();
+
     const sql = getSql();
     await ensurePaymentSchema();
     const member = await getSessionUser(request);

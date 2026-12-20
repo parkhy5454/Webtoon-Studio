@@ -1,6 +1,6 @@
 'use client';
 import {Batch,upload as uploadCover} from './Batch';
-import {EmailCheck,Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
+import {Bonus,EmailCheck,Console as StudioConsole,Discover,Detail,send as studioSend} from './Studio';
 
 import MemberPanel from './MemberPanel';
 import React, { useState, useEffect, useRef } from 'react';
@@ -443,7 +443,7 @@ export default function WebtoonStudioPage() {
     const code = params.get('ref');
     if (code) {
       setReferralCode(code);
-      setActiveTab('settings');
+      if(!work)setActiveTab('settings');
       setAuthMode('signup');
     }
   }, []);
@@ -949,6 +949,12 @@ export default function WebtoonStudioPage() {
     const url = new URL('/', window.location.origin);
     url.searchParams.set('work', workId);
     url.searchParams.set('episode', String(episode));
+    if(libraryUserId){
+      try{
+        const res=await fetch('/api/referrals',{cache:'no-store'});
+        if(res.ok){const {code}=await res.json();if(code)url.searchParams.set('ref',code)}
+      }catch{}
+    }
     try {
       if (navigator.share) await navigator.share({ url: url.toString() });
       else {
@@ -2547,6 +2553,7 @@ export default function WebtoonStudioPage() {
                   className="w-full rounded-lg bg-slate-950 p-3 text-xs text-slate-200" rows={5} />
               )}
             </section>
+          {libraryUserId&&<Bonus key={libraryUserId} works={works.filter(w=>w.authorId!==libraryUserId)}/>}
           <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-bold text-white">작품별 이용권</h2>
             {currentWork.id && <p className="text-sm font-semibold text-slate-200">{currentWork.title}</p>}

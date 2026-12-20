@@ -1,3 +1,4 @@
+import {ensureReferralAccessSchema} from '@/lib/referral-access';
 import {createHash,randomInt} from 'node:crypto';
 import {mail,policy} from '@/lib/studio';
 import { NextRequest,NextResponse } from 'next/server';
@@ -16,15 +17,24 @@ export async function GET(req:NextRequest){
  WHERE day >= (now() at time zone 'Asia/Seoul')::date - ${[1,7,30].includes(days)?days-1:6}::int
  AND NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=h.work)
  GROUP BY work ORDER BY views DESC,work LIMIT 10`;
+ const [ad]=await sql`SELECT message,link FROM studio_ads WHERE starts<=now() AND ends>now() ORDER BY id DESC LIMIT 1`;
  const [news]=await sql`SELECT message FROM studio_news ORDER BY id DESC LIMIT 1`;
  const info=await sql`SELECT i.* FROM studio_info i WHERE NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=i.work)`;
- return reply({policy:await policy(),ranking,news:news?.message,info});
+ return reply({ad,policy:await policy(),ranking,news:news?.message,info});
  }
  if(q.has('reviews')){
  const reviews=await sql`SELECT stars,review,display_name FROM studio_reviews r JOIN webtoon_users u ON u.id=r.reader WHERE r.work=${work} AND NOT u.suspended AND NOT EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=r.work) ORDER BY added DESC LIMIT 30`;
  return reply({reviews});
  }
  const user=await getSessionUser(req),admin=await getAdminSession(req,user);
+ if(user&&q.has('bonus')){
+ const [summary]=await sql`SELECT (SELECT count(*) FROM studio_days WHERE reader=${user.id} AND day>=(now() at time zone 'Asia/Seoul')::date-6) AS days,
+ EXISTS(SELECT 1 FROM studio_days WHERE reader=${user.id} AND day=(now() at time zone 'Asia/Seoul')::date) checked,
+ EXISTS(SELECT 1 FROM studio_emails WHERE member=${user.id} AND verified IS NOT NULL) verified,
+ EXISTS(SELECT 1 FROM webtoon_users WHERE id=${user.id} AND created_at>now()-interval '7 days') fresh`;
+ const history=await sql`SELECT kind,work,expires FROM studio_bonus WHERE reader=${user.id}`;
+ return reply({summary,history});
+ }
  if(user&&q.has('email')){
  const [record]=await sql`SELECT verified FROM studio_emails WHERE member=${user.id}`;
  return reply({verified:!!record?.verified,enabled:!!process.env.RESEND_API_KEY&&!!process.env.RESET_FROM_EMAIL});
@@ -35,7 +45,7 @@ export async function GET(req:NextRequest){
  jsonb_array_length(w.payload->'episodes') episodes,h.deleted_by_author deleted,h.work_id IS NOT NULL hidden,
  (SELECT count(*) FROM studio_hits WHERE work=w.id) views,
  (SELECT count(distinct reader) FROM studio_hits WHERE work=w.id) readers,
- (SELECT count(distinct user_id) FROM webtoon_payment_orders WHERE work_id=w.id AND product IN ('pass','gift') AND expires_at>now() AND status IN ('PAID','PARTIAL_CANCELLED')) subscribers,
+ (SELECT count(distinct coalesce(beneficiary,user_id)) FROM webtoon_payment_orders WHERE work_id=w.id AND product IN ('pass','gift') AND expires_at>now() AND status IN ('PAID','PARTIAL_CANCELLED')) subscribers,
  (SELECT coalesce(sum(amount-refunded),0) FROM webtoon_payment_orders WHERE work_id=w.id AND paid_at IS NOT NULL) sales
  FROM webtoon_creator_works w JOIN webtoon_users u ON u.id=w.author_id LEFT JOIN webtoon_hidden_works h ON h.work_id=w.id
  WHERE ${all} OR w.author_id=${user?.id??null} ORDER BY w.created_at DESC`;
@@ -43,9 +53,14 @@ export async function GET(req:NextRequest){
  const daily=await sql`SELECT day,work,ep,count(*) views,round(avg(furthest),1) progress FROM studio_hits h JOIN webtoon_creator_works w ON w.id=h.work WHERE (${all} OR w.author_id=${user?.id??null}) GROUP BY day,work,ep ORDER BY day DESC LIMIT 500`;
  if(!all)return reply({works,versions,daily});
  const [totals]=await sql`SELECT count(*) members,count(*) FILTER(WHERE role='creator') authors,count(*) FILTER(WHERE (created_at at time zone 'Asia/Seoul')::date=(now() at time zone 'Asia/Seoul')::date) today FROM webtoon_users`;
+ await ensureReferralAccessSchema();
+ const [metrics]=await sql`SELECT (SELECT count(*) FROM webtoon_referrals) invited,(SELECT count(*) FROM webtoon_referrals WHERE first_payment_id IS NOT NULL) converted,
+ (SELECT count(*) FROM webtoon_referral_rewards) rewards,
+ (SELECT count(distinct reader) FROM studio_hits WHERE day=(now() at time zone 'Asia/Seoul')::date) readers,
+ (SELECT count(distinct user_id) FROM webtoon_payment_orders WHERE status IN ('PAID','PARTIAL_CANCELLED') AND expires_at>now() AND product IN ('pass','gift')) paying`;
  const log=await sql`SELECT * FROM studio_log ORDER BY id DESC LIMIT 50`;
  const orders=await sql`SELECT id,work_id,status,amount,refunded,fees,paid_at FROM webtoon_payment_orders WHERE paid_at IS NOT NULL ORDER BY paid_at DESC LIMIT 100`;
- return reply({works,versions,daily,totals,log,orders});
+ return reply({works,versions,daily,totals:{...totals,...metrics},log,orders});
 }
 export async function POST(req:NextRequest){
  if(req.headers.get('origin')!==req.nextUrl.origin || !req.headers.get('content-type')?.startsWith('application/json'))return deny();
@@ -66,6 +81,13 @@ export async function POST(req:NextRequest){
  return await mail(user.email,'웹툰스튜디오 이메일 인증','인증번호 '+code+' (10분 동안 유효)').catch(()=>false)?reply({ok:true}):reply({error:'메일 발송에 실패했습니다.'},503);
  }
  const audit=sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},${action},${work})`;
+ if(user&&action==='checkin'){
+ await sql`INSERT INTO studio_days(reader) VALUES(${actor}) ON CONFLICT DO NOTHING`;return reply({ok:true});
+ }
+ if(admin&&action==='ad'){
+ if(!/^https:\/\/[^\s]+$/.test(b.link)||!message||!(Date.parse(b.end)>Date.parse(b.start)))return reply({error:'주소와 노출 기간을 확인하세요.'},400);
+ await sql.transaction([sql`INSERT INTO studio_ads(message,link,starts,ends) VALUES(${message},${b.link},${b.start},${b.end})`,audit]);return reply({ok:true});
+ }
  if(admin&&action==='policy'){
  if(![b.price,b.share,b.free].every(Number.isInteger)||b.price<100||b.price>100000||b.free<1||b.free>100||b.share<1||b.share>100)return reply({error:'가격, 무료 회차, 정산율을 확인하세요.'},400);
  await sql.transaction([sql`UPDATE studio_policy SET price=${b.price},free=${b.free},share=${b.share}`,sql`INSERT INTO studio_log(actor,action,target) VALUES(${actor},'운영 정책',${[b.price,b.free,b.share].join('/')})`]);return reply({ok:true});
@@ -76,7 +98,16 @@ export async function POST(req:NextRequest){
  const [w]=await sql`SELECT author_id, EXISTS(SELECT 1 FROM webtoon_hidden_works WHERE work_id=${work}) hidden FROM webtoon_creator_works WHERE id=${work}`;
  if(!w)return deny();
  const owner=user?.id===w.author_id;
- if(admin&&action==='feature'){
+ if(!owner&&!w.hidden&&user&&action==='bonus'&&['welcome','attendance'].includes(b.kind)){
+ const [ok]=await sql`INSERT INTO studio_bonus(reader,work,kind,expires)
+ SELECT ${actor},${work},${b.kind},now()+interval '7 days' FROM studio_info WHERE work=${work} AND promos
+ AND EXISTS(SELECT 1 FROM studio_emails WHERE member=${actor} AND verified IS NOT NULL)
+ AND ((${b.kind}='welcome' AND EXISTS (SELECT 1 FROM webtoon_users WHERE id=${actor} AND created_at>now()-interval '7 days'))
+ OR (${b.kind}='attendance' AND (SELECT count(*) FROM studio_days WHERE reader=${actor} AND day>=(now() at time zone 'Asia/Seoul')::date-6)=7))
+ AND NOT EXISTS(SELECT 1 FROM studio_bonus WHERE reader=${actor} AND work=${work} AND expires>now())
+ ON CONFLICT DO NOTHING RETURNING work`;
+ if(!ok)return reply({error:'이미 사용했거나 참여 조건이 맞지 않습니다.'},409);
+ }else if(admin&&action==='feature'){
  await sql.transaction([sql`INSERT INTO studio_info(work,featured) VALUES(${work},true) ON CONFLICT(work) DO UPDATE SET featured=NOT studio_info.featured`,audit]);
  }else if(admin&&action==='hide'){
  await sql.transaction([sql`INSERT INTO webtoon_hidden_works(work_id) VALUES(${work}) ON CONFLICT DO NOTHING`,audit]);
@@ -84,9 +115,10 @@ export async function POST(req:NextRequest){
  const [rows]=await sql.transaction([sql`DELETE FROM webtoon_hidden_works WHERE work_id=${work} AND (deleted_by_author=${owner} OR (${!!admin} AND NOT deleted_by_author)) RETURNING work_id`,audit]);
  if(!rows.length)return deny();
  }else if(owner&&action==='version'&&/^\d+$/.test(b.version)){
- await sql.transaction([sql`UPDATE webtoon_creator_works w SET payload=v.payload,updated_at=now() FROM studio_versions v WHERE v.work=w.id AND w.id=${work} AND v.id=${b.version} AND w.author_id=${actor}`,audit]);
+ const [updated]=await sql.transaction([sql`UPDATE webtoon_creator_works w SET payload=v.payload,updated_at=now() FROM studio_versions v WHERE v.work=w.id AND w.id=${work} AND v.id=${b.version} AND w.author_id=${actor} AND NOT EXISTS(SELECT 1 FROM webtoon_payment_orders WHERE work_id=w.id AND product<>'support' AND status IN ('PAID','PARTIAL_CANCELLED') AND expires_at>now()) RETURNING w.id`,audit]);
+ if(!updated.length)return reply({error:'사용 중인 구매권이 있거나 복구 기록을 찾지 못했습니다.'},409);
  }else if(owner&&action==='profile'){
- await sql.transaction([sql`INSERT INTO studio_info(work,note,credits,waiting) VALUES(${work},${message},${String(b.credits||'').slice(0,200)},${b.waiting===true}) ON CONFLICT(work) DO UPDATE SET note=excluded.note,credits=excluded.credits,waiting=excluded.waiting`,audit]);
+ await sql.transaction([sql`INSERT INTO studio_info(work,note,credits,waiting,promos) VALUES(${work},${message},${String(b.credits||'').slice(0,200)},${b.waiting===true},${b.promos===true}) ON CONFLICT(work) DO UPDATE SET note=excluded.note,credits=excluded.credits,waiting=excluded.waiting,promos=excluded.promos`,audit]);
  }else if(!w.hidden&&user&&!owner&&!admin&&action==='hit'&&Number.isSafeInteger(b.ep)&&Number.isSafeInteger(b.cut)&&b.cut>0&&b.cut<=10000){
  await sql`INSERT INTO studio_hits(work,ep,reader,furthest) SELECT ${work},${b.ep},${actor},${b.cut} FROM webtoon_creator_works WHERE id=${work} AND payload->'episodes' @> jsonb_build_array(jsonb_build_object('num',${b.ep}::int)) ON CONFLICT(work,ep,reader,day) DO UPDATE SET furthest=greatest(studio_hits.furthest,excluded.furthest)`;
  }else if(!w.hidden&&user&&!owner&&action==='review'&&[1,2,3,4,5].includes(b.stars)){
