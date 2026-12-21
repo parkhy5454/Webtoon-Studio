@@ -6,17 +6,26 @@ export function ensureStudio(){
 async function install(){
  const sql=getSql();
  await sql.transaction([
+ // 여러 서버가 동시에 켜져도 표 준비 작업이 한 번에 하나씩만 돌도록 줄을 세웁니다.
+ sql`SELECT pg_advisory_xact_lock(727274001)`,
  sql`CREATE TABLE IF NOT EXISTS studio_versions(id bigserial primary key, work text not null, saved timestamptz default now(), payload jsonb not null)`,
  sql`CREATE INDEX IF NOT EXISTS studio_version_idx ON studio_versions(work,id DESC)`,
- sql`CREATE OR REPLACE FUNCTION studio_save() RETURNS trigger LANGUAGE plpgsql AS $$
+ sql`DO $do$
+ BEGIN
+ IF to_regproc('studio_save') IS NULL THEN
+ CREATE FUNCTION studio_save() RETURNS trigger LANGUAGE plpgsql AS $fn$
  BEGIN
  IF OLD.payload IS DISTINCT FROM NEW.payload THEN
  INSERT INTO studio_versions(work,payload) VALUES(OLD.id,OLD.payload);
  DELETE FROM studio_versions WHERE work=OLD.id AND id IN (SELECT id FROM studio_versions WHERE work=OLD.id ORDER BY id DESC OFFSET 20);
  END IF;
  RETURN NEW;
- END $$`,
- sql`CREATE OR REPLACE TRIGGER studio_snapshot BEFORE UPDATE OF payload ON webtoon_creator_works FOR EACH ROW EXECUTE FUNCTION studio_save()`,
+ END $fn$;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='studio_snapshot' AND tgrelid='webtoon_creator_works'::regclass) THEN
+ CREATE TRIGGER studio_snapshot BEFORE UPDATE OF payload ON webtoon_creator_works FOR EACH ROW EXECUTE FUNCTION studio_save();
+ END IF;
+ END $do$`,
  sql`CREATE TABLE IF NOT EXISTS studio_log(id bigserial primary key, actor text, action text, target text, at_time timestamptz default now())`,
  sql`CREATE TABLE IF NOT EXISTS studio_hits(work text, ep int, reader text, day date default (now() at time zone 'Asia/Seoul')::date, furthest int, primary key(work,ep,reader,day))`,
  sql`CREATE INDEX IF NOT EXISTS studio_hits_day ON studio_hits(day,work)`,
